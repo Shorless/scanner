@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """
 ================================================================================
-SHORLESS PQC & CBOM SCANNER v1.1.0 (shorless_scanner.py)
+SHORLESS PQC & CBOM SCANNER v1.1.1 (shorless_scanner.py)
 ================================================================================
 Scanner DevSecOps Open Source (Apache 2.0) de préparation Post-Quantique :
 1. Analyse statique AST Python & Multi-Langages (Java, Go, Node.js, TS, C#).
@@ -38,7 +38,7 @@ from rich.panel import Panel
 app = typer.Typer(help="Scanner DevSecOps de préparation Post-Quantique (PQC), SCA, SARIF & Générateur CBOM CycloneDX 1.6")
 console = Console()
 
-SCANNER_VERSION = "1.1.0"
+SCANNER_VERSION = "1.1.1"
 CLI_PROFILE = os.environ.get("SHORLESS_PROFILE", "anssi").strip().lower()
 
 
@@ -2657,11 +2657,25 @@ def scan(
     # 5. Affichage des résultats dans le terminal
     if not all_findings:
         console.print(tr_cli(
-            "[bold green]✅ Aucune vulnérabilité post-quantique détectée ![/bold green]",
-            "[bold green]✅ No post-quantum vulnerabilities detected![/bold green]"
+            "[bold green]✅ Aucune vulnérabilité post-quantique détectée ! (Score PQC : 100/100 — Grade A)[/bold green]",
+            "[bold green]✅ No post-quantum vulnerabilities detected! (PQC Score: 100/100 — Grade A)[/bold green]"
         ))
+        generate_cyclonedx_cbom([], cbom_out)
+        console.print(tr_cli(f"\n📄 [bold]CBOM CycloneDX 1.6 généré avec succès :[/bold] [underline]{cbom_out}[/underline]", f"\n📄 [bold]CycloneDX 1.6 CBOM successfully generated:[/bold] [underline]{cbom_out}[/underline]"))
         if sarif_out:
             generate_sarif_report([], sarif_out)
+            console.print(tr_cli(f"🛡️  [bold]Rapport OASIS SARIF 2.1.0 généré :[/bold] [underline]{sarif_out}[/underline]", f"🛡️  [bold]OASIS SARIF 2.1.0 report generated:[/bold] [underline]{sarif_out}[/underline]"))
+        if report_html:
+            generate_executive_html_report([], report_html, target_dir)
+            console.print(f"📊 [bold]Rapport Exécutif HTML/PDF généré :[/bold] [underline]{report_html}[/underline]")
+        if api_key:
+            auth_res = verify_saas_api_key(api_key, 0, 0, False, project_name=project_name, findings=[])
+            if not auth_res.get("valid"):
+                console.print(f"\n[bold red]❌ Erreur d'authentification SaaS : {auth_res.get('message')}[/bold red]")
+                raise typer.Exit(code=1)
+            console.print(f"\n[bold green]🔑 {auth_res.get('message')} • Projet : {project_name} • Score PQC : 100/100[/bold green]")
+        if webhook_url:
+            send_webhook_notification(webhook_url, project_name, 100, 0, 0, "")
         raise typer.Exit(0)
 
     table = Table(title=tr_cli(

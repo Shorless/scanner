@@ -7,7 +7,7 @@
         "driver": {
           "name": "Shorless PQC & CBOM Scanner",
           "informationUri": "https://shorless.io",
-          "version": "1.1.0",
+          "version": "1.1.1",
           "rules": [
             {
               "id": "SHORLESS-CODE-PYTHON-AST",

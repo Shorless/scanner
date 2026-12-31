@@ -1,0 +1,2 @@
+# Exclure les fixtures intentionnellement vulnérables utilisées par les tests unitaires
+test_env/*

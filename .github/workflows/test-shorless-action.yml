@@ -15,13 +15,23 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Run Shorless Action on test_env
+      - name: Run Shorless PQC Audit on Repository (SaaS Badge)
         uses: Shorless/scanner@main
         env:
-            SHORLESS_API_KEY: ${{ secrets.SHORLESS_API_KEY }}
+          SHORLESS_API_KEY: ${{ secrets.SHORLESS_API_KEY }}
+        with:
+          target-dir: "."
+          project: "Shorless/scanner"
+          output-cbom: "cbom-repo.json"
+          report-html: "pqc-report-repo.html"
+          fail-on-critical: "true"
+          upload-artifact: "true"
+
+      - name: Self-Test Shorless Action on test_env fixtures (Local)
+        uses: Shorless/scanner@main
         with:
           target-dir: "./test_env"
           output-cbom: "cbom-ci.json"
           dry-run: "true"
           fail-on-critical: "false"
-          upload-artifact: "true"
+          upload-artifact: "false"

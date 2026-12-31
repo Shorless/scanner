@@ -1,15 +1,15 @@
 {
   "bomFormat": "CycloneDX",
   "specVersion": "1.6",
-  "serialNumber": "urn:uuid:b486bb8e-5be3-43a2-a376-633559559a6e",
+  "serialNumber": "urn:uuid:5f775c02-4d85-49c0-98aa-94be2358b09e",
   "version": 1,
   "metadata": {
-    "timestamp": "2026-12-31T13:09:33.283265+00:00",
+    "timestamp": "2026-12-31T13:19:07.491974+00:00",
     "tools": [
       {
         "vendor": "Shorless",
         "name": "shorless-scanner",
-        "version": "1.1.0"
+        "version": "1.1.1"
       }
     ],
     "properties": [

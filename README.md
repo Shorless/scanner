@@ -1,8 +1,8 @@
 # ⚡ Shorless — Post-Quantum (PQC) DevSecOps Scanner, Auto-PR & CycloneDX 1.6 CBOM Generator
 
-[![PyPI version](https://img.shields.io/badge/pypi-v1.1.0-10B981.svg)](https://pypi.org/project/shorless/)
+[![PyPI version](https://img.shields.io/badge/pypi-v1.1.1-10B981.svg)](https://pypi.org/project/shorless/)
 [![GitHub Marketplace](https://img.shields.io/badge/Marketplace-Shorless%20PQC%20Action-2088FF.svg?logo=github-actions&logoColor=white)](https://github.com/marketplace/actions/shorless-pqc-cyclonedx-1-6-cbom-scanner)
-[![GitHub Release](https://img.shields.io/badge/release-v1.1.0-06B6D4.svg)](https://github.com/Shorless/scanner/releases/tag/v1.1.0)
+[![GitHub Release](https://img.shields.io/badge/release-v1.1.1-06B6D4.svg)](https://github.com/Shorless/scanner/releases/tag/v1.1.1)
 [![License](https://img.shields.io/badge/license-Apache%202.0-3B82F6.svg)](https://opensource.org/licenses/Apache-2.0)
 [![CycloneDX 1.6](https://img.shields.io/badge/CBOM-CycloneDX%201.6-A855F7.svg)](https://cyclonedx.org/capabilities/cbom/)
 [![NSA CNSA 2.0](https://img.shields.io/badge/NSA-CNSA%202.0%20Ready-F59E0B.svg)](https://shorless.io/scanner-documentation.html)
@@ -16,12 +16,11 @@
 
 ---
 
-## 🆕 Nouveautés de la version v1.1.0 (Alignement NSA CNSA 2.0 & Avis PP-26-4956 (--profile cnsa2), Détection Complète Ed25519/X25519/P-256 & Durcissement Auto-Fix P-384)
+## 🆕 Nouveautés de la version v1.1.1 (Correctif Télémétrie Score 100/100 (0 alerte), Filtrage Strict Badge SVG & Workflow CI Séparé)
 
-- Ajout du profil normatif CLI `--profile cnsa2` (`-p cnsa2`, variable `SHORLESS_PROFILE=cnsa2` et input `profile` dans `action.yml`) aligné sur la suite NSA CNSA 2.0 et l'avis PP-26-4956 : cible `SecP384r1MLKEM1024` (ML-KEM-1024), `ML-DSA-87`, `SHA-384` et rejet des courbes 256 bits.
-- Détection complète des courbes 256 bits fragilisées (`P-256`, `Ed25519 / EdDSA`, `X25519`) sur tous les langages Backend (Python AST, Java, Go, Node.js/TS, C# .NET), jetons JWT (`EdDSA`/`ES256`), dépendances SCA (`pynacl`, `tweetnacl`, `@noble/ed25519`, `ed25519-dalek`), Dockerfiles et clés publiques SSH (`ssh-ed25519`, `ecdsa-sha2-nistp256`).
-- Inspection approfondie des certificats X.509 statiques et TLS live (`--check-tls`) : extraction de la courbe elliptique et élévation en risque `CRITIQUE` pour les certificats `P-256` et `Ed25519` (fin de confiance CA P-256 Chrome mars 2027) ainsi qu'alerte sur RSA < 3072 bits.
-- Durcissement du moteur `--fix` : Traefik, Nginx et OpenSSH ne rétrogradent plus `P-384` vers `X25519` / `curve25519-sha256` (fallback classique `secp384r1` / `CurveP384` / `ecdh-sha2-nistp384`) et le simulateur `--simulate-mtu` intègre désormais le scénario 5 NSA CNSA 2.0 (`SecP384r1MLKEM1024` + `ML-DSA-87`).
+- Correction de la télémétrie SaaS, de l'export CBOM/HTML et des Webhooks lorsqu'un dépôt obtient 0 alerte (Score PQC 100/100 — Grade A) : la sortie anticipée n'ignore plus `--api-key`, `--cbom`, `--report-html` ni `--webhook-url`.
+- Correction du filtrage par projet dans `api_badge.php` afin que le badge SVG `project=Shorless/scanner` n'affiche strictement que les scans du dépôt ciblé.
+- Ajout de `.shorlessignore` à la racine du dépôt (exclusion de `test_env/*`) et séparation dans `.github/workflows/test-shorless-action.yml` entre l'audit réel du dépôt (badge 100/100) et le self-test local sur les fixtures vulnérables `./test_env`.
 
 ---
 
@@ -85,7 +84,7 @@ shorless . --check-tls https://api.entreprise.fr --cbom cbom.json --ci
 
 ---
 
-## 🤖 Intégration GitHub Action Officielle (`Shorless/scanner@v0` / `@v1.1.0`)
+## 🤖 Intégration GitHub Action Officielle (`Shorless/scanner@v0` / `@v1.1.1`)
 
 Disponible sur le **[GitHub Marketplace](https://github.com/marketplace/actions/shorless-pqc-cyclonedx-1-6-cbom-scanner)**. Ajoutez ce workflow dans `.github/workflows/shorless-pqc.yml` :
 
