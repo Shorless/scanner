@@ -1,6 +1,6 @@
 name: "Shorless PQC & CycloneDX 1.6 CBOM Scanner"
 author: "Shorless Security"
-description: "Audit Post-Quantique (6 Langages, 5 IaC, SCA Dépendances, Certificats X.509, TLS Live), Export SARIF, Auto-PR SaaS & CBOM CycloneDX 1.6."
+description: "Audit Post-Quantique (6 Langages, 5 IaC, SCA Dépendances, Certificats X.509, Profils ANSSI & NSA CNSA 2.0, TLS Live), Export SARIF, Auto-PR SaaS & CBOM CycloneDX 1.6."
 branding:
   icon: "shield"
   color: "green"
@@ -26,6 +26,14 @@ inputs:
     description: "URL ou domaine:port à inspecter en direct (--check-tls)"
     required: false
     default: ""
+  simulate-mtu:
+    description: "Simule l'impact MTU (1 500 octets) et la fragmentation TCP/TLS des clés ML-KEM et signatures ML-DSA (--simulate-mtu)"
+    required: false
+    default: "false"
+  profile:
+    description: "Profil normatif PQC : 'anssi' (ANSSI / NIST FIPS 203-204, défaut) ou 'cnsa2' (NSA CNSA 2.0 / PP-26-4956 : ML-KEM-1024, ML-DSA-87, P-384, SHA-384)"
+    required: false
+    default: "anssi"
   auto-fix:
     description: "Applique automatiquement les correctifs PQC sur le code, le SCA et les fichiers IaC (--fix)"
     required: false
@@ -99,6 +107,7 @@ runs:
         INPUT_HTML: ${{ inputs.report-html }}
         INPUT_TLS: ${{ inputs.check-tls }}
         INPUT_MTU: ${{ inputs.simulate-mtu }}
+        INPUT_PROFILE: ${{ inputs.profile }}
         INPUT_FIX: ${{ inputs.auto-fix }}
         INPUT_DRY: ${{ inputs.dry-run }}
         INPUT_API_KEY: ${{ inputs.api-key }}
@@ -110,7 +119,7 @@ runs:
         INPUT_VERBOSE: ${{ inputs.verbose }}
         INPUT_CI: ${{ inputs.fail-on-critical }}
       run: |
-        ARGS=("$INPUT_TARGET" "--cbom" "$INPUT_CBOM" "--lang" "${INPUT_LANG:-fr}")
+        ARGS=("$INPUT_TARGET" "--cbom" "$INPUT_CBOM" "--lang" "${INPUT_LANG:-fr}" "--profile" "${INPUT_PROFILE:-anssi}")
 
         if [ -n "$INPUT_SARIF" ]; then
           ARGS+=("--sarif" "$INPUT_SARIF")

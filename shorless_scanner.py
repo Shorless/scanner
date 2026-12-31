@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """
 ================================================================================
-SHORLESS PQC & CBOM SCANNER v1.0.1 (shorless_scanner.py)
+SHORLESS PQC & CBOM SCANNER v1.1.0 (shorless_scanner.py)
 ================================================================================
 Scanner DevSecOps Open Source (Apache 2.0) de préparation Post-Quantique :
 1. Analyse statique AST Python & Multi-Langages (Java, Go, Node.js, TS, C#).
@@ -38,39 +38,82 @@ from rich.panel import Panel
 app = typer.Typer(help="Scanner DevSecOps de préparation Post-Quantique (PQC), SCA, SARIF & Générateur CBOM CycloneDX 1.6")
 console = Console()
 
-SCANNER_VERSION = "1.0.2"
+SCANNER_VERSION = "1.1.0"
+CLI_PROFILE = os.environ.get("SHORLESS_PROFILE", "anssi").strip().lower()
 
-# Base de connaissances PQC (Règles NIST FIPS 203/204 & ANSSI)
+
+def is_cnsa2() -> bool:
+    """Retourne True si le profil strict NSA CNSA 2.0 (avis PP-26-4956) est actif."""
+    return CLI_PROFILE in ("cnsa2", "cnsa2.0", "nsa", "nsa-cnsa2")
+
+
+def get_profile_label() -> str:
+    return "NSA CNSA 2.0 (PP-26-4956)" if is_cnsa2() else "ANSSI / NIST FIPS 203-204"
+
+
+def target_kem_hybrid() -> str:
+    return "SecP384r1MLKEM1024" if is_cnsa2() else "X25519MLKEM768"
+
+
+def target_kem_algo() -> str:
+    return "ML-KEM-1024" if is_cnsa2() else "ML-KEM-768"
+
+
+def target_dsa_algo() -> str:
+    return "ML-DSA-87" if is_cnsa2() else "ML-DSA-65"
+
+
+def target_hash_algo() -> str:
+    return "SHA-384" if is_cnsa2() else "SHA-256"
+
+
+def target_nginx_curves() -> str:
+    return "SecP384r1MLKEM1024:secp384r1" if is_cnsa2() else "X25519MLKEM768:secp384r1"
+
+
+def target_ssh_kex() -> str:
+    if is_cnsa2():
+        return "mlkem1024nistp384-sha384,ecdh-sha2-nistp384,ecdh-sha2-nistp521"
+    return "mlkem768x25519-sha256,sntrup761x25519-sha512@openssh.com,ecdh-sha2-nistp384"
+
+
+# Base de connaissances PQC (Règles NIST FIPS 203/204, ANSSI & NSA CNSA 2.0 / PP-26-4956)
 PQC_RULES = {
     "generate_private_key": {
         "algo": "RSA / ECC (Asymétrique)",
         "risk": "CRITIQUE",
         "reason": "Vulnérable à l'algorithme de Shor (Harvest Now, Decrypt Later).",
-        "remediation": "Migrer vers une approche hybride (ex: X25519 + ML-KEM-768) ou signatures ML-DSA."
+        "remediation": "Migrer vers une approche hybride (ML-KEM / P-384 en transition) ou signatures ML-DSA."
     },
     "SECP256R1": {
-        "algo": "ECDSA / ECDH (P-256)",
+        "algo": "ECDSA / ECDH (P-256 — Courbe 256 bits exclue NSA PP-26-4956)",
         "risk": "CRITIQUE",
-        "reason": "Courbe elliptique classique cassable par un ordinateur quantique cryptographiquement pertinent.",
-        "remediation": "Utiliser liboqs / OpenSSL 3.2+ avec un provider OQS pour hybrider la courbe."
+        "reason": "Courbe elliptique 256 bits vulnérable à Shor et écartée par la NSA (PP-26-4956 / CNSA 2.0).",
+        "remediation": "Durcir immédiatement vers P-384 (SECP384R1) en transition puis hybrider avec ML-KEM / ML-DSA."
+    },
+    "SECP256K1": {
+        "algo": "ECDSA / ECDH (secp256k1 — Courbe 256 bits exclue NSA PP-26-4956)",
+        "risk": "CRITIQUE",
+        "reason": "Courbe elliptique 256 bits non approuvée CNSA et vulnérable à Shor.",
+        "remediation": "Migrer vers P-384 en transition et planifier ML-KEM / ML-DSA (FIPS 203/204)."
     },
     "SECP384R1": {
-        "algo": "ECDSA / ECDH (P-384)",
+        "algo": "ECDSA / ECDH (P-384 — Transition tolérée, non PQC)",
         "risk": "CRITIQUE",
-        "reason": "Courbe elliptique classique vulnérable à l'algorithme de Shor.",
-        "remediation": "Hybrider l'échange de clés avec ML-KEM-768 ou ML-KEM-1024 (NIST FIPS 203)."
+        "reason": "Courbe elliptique classique tolérée en transition CNSA 1.0 mais vulnérable à l'algorithme de Shor.",
+        "remediation": "Hybrider l'échange de clés avec SecP384r1MLKEM1024 (CNSA 2.0) ou X25519MLKEM768 (ANSSI)."
     },
     "SHA1": {
         "algo": "SHA-1 (Hachage)",
         "risk": "ÉLEVÉ",
         "reason": "Obsolète (collisions classiques + affaiblissement par l'algorithme de Grover).",
-        "remediation": "Remplacer par SHA-256, SHA-384 ou SHA-3."
+        "remediation": "Remplacer par SHA-384 / SHA-512 (CNSA 2.0) ou SHA-256 / SHA-3."
     },
     "MD5": {
         "algo": "MD5 (Hachage)",
         "risk": "ÉLEVÉ",
         "reason": "Totalement compromis.",
-        "remediation": "Remplacer par SHA-256 ou SHA-3."
+        "remediation": "Remplacer par SHA-384 / SHA-512 (CNSA 2.0) ou SHA-256 / SHA-3."
     }
 }
 
@@ -271,15 +314,56 @@ class PythonCryptoVisitor(ast.NodeVisitor):
         if func_name == "encode":
             lineno = getattr(node, "lineno", 1)
             raw_line = self.lines[lineno - 1] if 1 <= lineno <= len(self.lines) else ""
-            if not has_inline_ignore(raw_line) and any(alg in raw_line for alg in ("RS256", "RS384", "RS512", "ES256", "ES384", "PS256")):
+            if not has_inline_ignore(raw_line) and any(alg in raw_line for alg in ("RS256", "RS384", "RS512", "ES256", "ES384", "ES512", "PS256", "EdDSA")):
+                is_weak_256 = ("ES256" in raw_line) or ("EdDSA" in raw_line)
+                alg_detail = "ES256/EdDSA — Courbe 256 bits exclue NSA PP-26-4956" if is_weak_256 else "RS256/ES384 — Vulnérable à Shor"
                 self.findings.append({
                     "file": self.filepath,
                     "line": lineno,
                     "type": "Authentification JWT (Python AST)",
                     "detected": raw_line.strip(),
-                    "algo": "Signature JWT Asymétrique Classique (RS256/ES256 — Vulnérable à Shor)",
+                    "algo": f"Signature JWT Asymétrique Classique ({alg_detail})",
                     "risk": "CRITIQUE",
-                    "remediation": "Planifier la migration des jetons JWT vers ML-DSA-65 (FIPS 204) ou des jetons hybrides."
+                    "remediation": f"Durcir ES256/EdDSA vers ES384 (P-384) en transition et planifier la migration JWT vers {target_dsa_algo()} (FIPS 204)."
+                })
+
+        # Détection Ed25519 / X25519 / Ed448 / X448 (cryptography.hazmat.primitives.asymmetric.ed25519/x25519)
+        owner_name = ""
+        if isinstance(node.func, ast.Attribute):
+            if isinstance(node.func.value, ast.Name):
+                owner_name = node.func.value.id
+            elif isinstance(node.func.value, ast.Attribute):
+                owner_name = node.func.value.attr
+
+        ed_x_classes = ("Ed25519PrivateKey", "X25519PrivateKey", "Ed25519PublicKey", "X25519PublicKey", "Ed448PrivateKey", "X448PrivateKey")
+        if (owner_name in ed_x_classes and func_name in ("generate", "from_private_bytes", "from_public_bytes")) or (func_name in ed_x_classes):
+            lineno = getattr(node, "lineno", 1)
+            raw_line = self.lines[lineno - 1] if 1 <= lineno <= len(self.lines) else ""
+            if not has_inline_ignore(raw_line):
+                cls_label = owner_name or func_name
+                self.findings.append({
+                    "file": self.filepath,
+                    "line": lineno,
+                    "type": "Code Python (AST)",
+                    "detected": raw_line.strip() or f"{cls_label}.{func_name}()",
+                    "algo": f"{cls_label} (Ed25519/X25519 — Exclu NSA PP-26-4956 & vulnérable à Shor)",
+                    "risk": "CRITIQUE",
+                    "remediation": f"Écarter les courbes 256 bits (Ed25519/X25519) : utiliser P-384 en transition et migrer vers {target_kem_algo()} / {target_dsa_algo()} (FIPS 203/204)."
+                })
+
+        # En profil CNSA 2.0 : SHA-256 est sous le plancher SHA-384 / SHA-512
+        if is_cnsa2() and func_name == "SHA256":
+            lineno = getattr(node, "lineno", 1)
+            raw_line = self.lines[lineno - 1] if 1 <= lineno <= len(self.lines) else ""
+            if not has_inline_ignore(raw_line):
+                self.findings.append({
+                    "file": self.filepath,
+                    "line": lineno,
+                    "type": "Code Python (AST — CNSA 2.0)",
+                    "detected": raw_line.strip() or "SHA256()",
+                    "algo": "SHA-256 (Sous le seuil NSA CNSA 2.0)",
+                    "risk": "MOYEN",
+                    "remediation": "Remplacer SHA-256 par SHA-384 ou SHA-512 pour la conformité NSA CNSA 2.0."
                 })
 
         if func_name in PQC_RULES:
@@ -287,6 +371,11 @@ class PythonCryptoVisitor(ast.NodeVisitor):
             raw_line = self.lines[lineno - 1] if 1 <= lineno <= len(self.lines) else ""
             if not has_inline_ignore(raw_line):
                 rule = PQC_RULES[func_name]
+                remediation = rule["remediation"]
+                if func_name == "generate_private_key":
+                    remediation = f"Migrer vers une approche hybride ({target_kem_hybrid()} / {target_kem_algo()}) ou signatures {target_dsa_algo()}."
+                elif func_name in ("SHA1", "MD5"):
+                    remediation = f"Remplacer par {target_hash_algo()} (ou SHA-512 / SHA-3)."
                 self.findings.append({
                     "file": self.filepath,
                     "line": lineno,
@@ -294,7 +383,7 @@ class PythonCryptoVisitor(ast.NodeVisitor):
                     "detected": func_name,
                     "algo": rule["algo"],
                     "risk": rule["risk"],
-                    "remediation": rule["remediation"]
+                    "remediation": remediation
                 })
         self.generic_visit(node)
 
@@ -315,15 +404,37 @@ def scan_multilang_source(filepath: Path) -> list:
 
         # 1. Règles Java (JCA / BouncyCastle)
         if suffix == ".java":
-            if "KeyPairGenerator.getInstance" in clean and any(alg in clean.upper() for alg in ('"RSA"', '"EC"', '"ECDSA"', '"DSA"', '"DH"')):
+            if "KeyPairGenerator.getInstance" in clean and any(alg in clean.upper() for alg in ('"RSA"', '"EC"', '"ECDSA"', '"DSA"', '"DH"', '"ED25519"', '"EDDSA"', '"X25519"', '"XDH"', '"ED448"', '"X448"')):
+                is_ed_or_x = any(alg in clean.upper() for alg in ('"ED25519"', '"EDDSA"', '"X25519"', '"XDH"'))
+                algo_desc = "Java KeyPairGenerator Ed25519/X25519 (Exclu NSA PP-26-4956 & vulnérable à Shor)" if is_ed_or_x else "Java KeyPairGenerator RSA/ECC (Vulnérable à Shor)"
                 findings.append({
                     "file": str(filepath),
                     "line": i,
                     "type": "Code Java (JCA)",
                     "detected": clean,
-                    "algo": "Java KeyPairGenerator RSA/ECC (Vulnérable à Shor)",
+                    "algo": algo_desc,
                     "risk": "CRITIQUE",
-                    "remediation": "Utiliser BouncyCastle PQC (bcprov-jdk18on 1.78+) avec ML-KEM (Kyber) ou ML-DSA (Dilithium)."
+                    "remediation": f"Utiliser BouncyCastle PQC (bcprov-jdk18on 1.78+) avec {target_kem_algo()} ou {target_dsa_algo()} (P-384 / RSA-3072+ uniquement en transition)."
+                })
+            elif ("ECGenParameterSpec" in clean and any(c in clean.lower() for c in ("secp256r1", "prime256v1", "p-256", "secp256k1"))) or ("NamedParameterSpec.ED25519" in clean or "NamedParameterSpec.X25519" in clean):
+                findings.append({
+                    "file": str(filepath),
+                    "line": i,
+                    "type": "Code Java (JCA)",
+                    "detected": clean,
+                    "algo": "Courbe Java 256 bits (P-256 / Ed25519 / X25519 — Exclue NSA PP-26-4956)",
+                    "risk": "CRITIQUE",
+                    "remediation": f"Durcir immédiatement vers ECGenParameterSpec(\"secp384r1\") en transition puis migrer vers {target_kem_algo()} / {target_dsa_algo()}."
+                })
+            elif "Signature.getInstance" in clean and any(s in clean.upper() for s in ('"ED25519"', '"EDDSA"')):
+                findings.append({
+                    "file": str(filepath),
+                    "line": i,
+                    "type": "Code Java (JCA)",
+                    "detected": clean,
+                    "algo": "Signature Java Ed25519 / EdDSA (Exclue NSA PP-26-4956)",
+                    "risk": "CRITIQUE",
+                    "remediation": f"Remplacer Ed25519/EdDSA par SHA384withECDSA (P-384) en transition puis {target_dsa_algo()} (FIPS 204)."
                 })
             elif "Cipher.getInstance" in clean and "RSA" in clean.upper():
                 findings.append({
@@ -333,7 +444,7 @@ def scan_multilang_source(filepath: Path) -> list:
                     "detected": clean,
                     "algo": "Chiffrement RSA Java (Vulnérable à Shor)",
                     "risk": "CRITIQUE",
-                    "remediation": "Remplacer le chiffrement asymétrique RSA par une encapsulation KEM hybride (ML-KEM-768 + AES-256-GCM)."
+                    "remediation": f"Remplacer le chiffrement asymétrique RSA par une encapsulation KEM hybride ({target_kem_algo()} + AES-256-GCM)."
                 })
             elif "MessageDigest.getInstance" in clean and any(h in clean.upper() for h in ('"SHA-1"', '"SHA1"', '"MD5"')):
                 findings.append({
@@ -343,12 +454,32 @@ def scan_multilang_source(filepath: Path) -> list:
                     "detected": clean,
                     "algo": "Hachage Java SHA-1 / MD5 Obsolète",
                     "risk": "ÉLEVÉ",
-                    "remediation": "Migrer vers MessageDigest.getInstance(\"SHA-256\") ou \"SHA3-256\"."
+                    "remediation": f"Migrer vers MessageDigest.getInstance(\"{target_hash_algo()}\") ou \"SHA-512\"."
+                })
+            elif is_cnsa2() and "MessageDigest.getInstance" in clean and '"SHA-256"' in clean.upper():
+                findings.append({
+                    "file": str(filepath),
+                    "line": i,
+                    "type": "Code Java (JCA — CNSA 2.0)",
+                    "detected": clean,
+                    "algo": "Hachage Java SHA-256 (Sous le seuil NSA CNSA 2.0)",
+                    "risk": "MOYEN",
+                    "remediation": "Migrer vers MessageDigest.getInstance(\"SHA-384\") ou \"SHA-512\" (CNSA 2.0)."
                 })
 
-        # 2. Règles Go (crypto/rsa, crypto/ecdsa, crypto/sha1)
+        # 2. Règles Go (crypto/rsa, crypto/ecdsa, crypto/ed25519, crypto/ecdh, crypto/sha1)
         elif suffix == ".go":
-            if "rsa.GenerateKey" in clean or "ecdsa.GenerateKey" in clean or "elliptic.P256()" in clean or "elliptic.P384()" in clean:
+            if any(k in clean for k in ("ed25519.GenerateKey", "ed25519.NewKeyFromSeed", "ecdh.X25519()", "ecdh.P256()", "elliptic.P256()", "elliptic.P224()")):
+                findings.append({
+                    "file": str(filepath),
+                    "line": i,
+                    "type": "Code Go (Stdlib)",
+                    "detected": clean,
+                    "algo": "Go Courbe 256 bits (P-256 / Ed25519 / X25519 — Exclue NSA PP-26-4956 & vulnérable à Shor)",
+                    "risk": "CRITIQUE",
+                    "remediation": f"Durcir vers elliptic.P384() / ecdh.P384() en transition et migrer vers crypto/mlkem (Go 1.24+) avec {target_kem_hybrid()} / {target_dsa_algo()}."
+                })
+            elif "rsa.GenerateKey" in clean or "ecdsa.GenerateKey" in clean or "elliptic.P384()" in clean:
                 findings.append({
                     "file": str(filepath),
                     "line": i,
@@ -356,7 +487,7 @@ def scan_multilang_source(filepath: Path) -> list:
                     "detected": clean,
                     "algo": "Go crypto/rsa ou crypto/ecdsa (Vulnérable à Shor)",
                     "risk": "CRITIQUE",
-                    "remediation": "Migrer vers crypto/mlkem (Go 1.24+) ou cloudflare/circl pour l'encapsulation hybride X25519MLKEM768."
+                    "remediation": f"Migrer vers crypto/mlkem (Go 1.24+) ou cloudflare/circl pour l'encapsulation hybride {target_kem_hybrid()} / {target_dsa_algo()}."
                 })
             elif "sha1.New()" in clean or "md5.New()" in clean or "sha1.Sum(" in clean or "md5.Sum(" in clean:
                 findings.append({
@@ -366,13 +497,36 @@ def scan_multilang_source(filepath: Path) -> list:
                     "detected": clean,
                     "algo": "Hachage Go SHA-1 / MD5 Obsolète",
                     "risk": "ÉLEVÉ",
-                    "remediation": "Remplacer par crypto/sha256 ou golang.org/x/crypto/sha3."
+                    "remediation": "Remplacer par crypto/sha512 (New384/Sum384) pour CNSA 2.0 ou crypto/sha256."
+                })
+            elif is_cnsa2() and ("sha256.New()" in clean or "sha256.Sum256(" in clean):
+                findings.append({
+                    "file": str(filepath),
+                    "line": i,
+                    "type": "Code Go (Stdlib — CNSA 2.0)",
+                    "detected": clean,
+                    "algo": "Hachage Go SHA-256 (Sous le seuil NSA CNSA 2.0)",
+                    "risk": "MOYEN",
+                    "remediation": "Remplacer par crypto/sha512 (sha512.New384() / sha512.Sum384) conforme NSA CNSA 2.0."
                 })
 
         # 3. Règles Node.js / TypeScript (node:crypto / WebCrypto)
         elif suffix in (".js", ".ts", ".mjs", ".cjs"):
-            if ("generateKeyPair" in clean or "generateKeyPairSync" in clean or "createSign" in clean) and any(
-                alg in clean.lower() for alg in ("'rsa'", '"rsa"', "'ec'", '"ec"', "'dsa'", '"dsa"', "secp256k1", "prime256v1", "p-256")
+            low_clean = clean.lower()
+            if ("generatekeypair" in low_clean or "createsign" in low_clean or "subtle.generatekey" in low_clean) and any(
+                alg in low_clean for alg in ("'ed25519'", '"ed25519"', "'x25519'", '"x25519"', "'ed448'", '"ed448"', "'x448'", '"x448"', "secp256k1", "prime256v1", "p-256", "'secp256r1'", '"secp256r1"')
+            ):
+                findings.append({
+                    "file": str(filepath),
+                    "line": i,
+                    "type": "Code Node.js / TS",
+                    "detected": clean,
+                    "algo": "Node.js / TS Courbe 256 bits (P-256 / Ed25519 / X25519 — Exclue NSA PP-26-4956)",
+                    "risk": "CRITIQUE",
+                    "remediation": f"Durcir immédiatement vers namedCurve: 'secp384r1' (P-384) en transition puis migrer vers {target_kem_algo()} / {target_dsa_algo()} (FIPS 203/204)."
+                })
+            elif ("generateKeyPair" in clean or "generateKeyPairSync" in clean or "createSign" in clean or "subtle.generateKey" in clean) and any(
+                alg in low_clean for alg in ("'rsa'", '"rsa"', "'ec'", '"ec"', "'dsa'", '"dsa"', "rsassa-pkcs1", "rsa-oaep", "'ecdsa'", '"ecdsa"', "'ecdh'", '"ecdh"')
             ):
                 findings.append({
                     "file": str(filepath),
@@ -381,9 +535,9 @@ def scan_multilang_source(filepath: Path) -> list:
                     "detected": clean,
                     "algo": "Node.js crypto RSA / ECDSA (Vulnérable à Shor)",
                     "risk": "CRITIQUE",
-                    "remediation": "Migrer vers un binding liboqs / OpenSSL 3.2+ ou WebCrypto supportant ML-KEM (FIPS 203) et ML-DSA (FIPS 204)."
+                    "remediation": f"Migrer vers un binding liboqs / OpenSSL 3.2+ ou WebCrypto supportant {target_kem_algo()} (FIPS 203) et {target_dsa_algo()} (FIPS 204)."
                 })
-            elif "createHash(" in clean and any(h in clean.lower() for h in ("'sha1'", '"sha1"', "'md5'", '"md5"')):
+            elif "createHash(" in clean and any(h in low_clean for h in ("'sha1'", '"sha1"', "'md5'", '"md5"')):
                 findings.append({
                     "file": str(filepath),
                     "line": i,
@@ -391,12 +545,32 @@ def scan_multilang_source(filepath: Path) -> list:
                     "detected": clean,
                     "algo": "Hachage Node.js SHA-1 / MD5 Obsolète",
                     "risk": "ÉLEVÉ",
-                    "remediation": "Utiliser crypto.createHash('sha256') ou 'sha3-256'."
+                    "remediation": f"Utiliser crypto.createHash('{target_hash_algo().lower().replace('-', '')}') ou 'sha512'."
+                })
+            elif is_cnsa2() and "createHash(" in clean and any(h in low_clean for h in ("'sha256'", '"sha256"')):
+                findings.append({
+                    "file": str(filepath),
+                    "line": i,
+                    "type": "Code Node.js / TS (CNSA 2.0)",
+                    "detected": clean,
+                    "algo": "Hachage Node.js SHA-256 (Sous le seuil NSA CNSA 2.0)",
+                    "risk": "MOYEN",
+                    "remediation": "Utiliser crypto.createHash('sha384') ou 'sha512' pour la conformité NSA CNSA 2.0."
                 })
 
         # 4. Règles C# / .NET (System.Security.Cryptography)
         elif suffix == ".cs":
-            if any(k in clean for k in ("RSA.Create(", "RSACryptoServiceProvider", "ECDsa.Create(", "ECDiffieHellman.Create(")):
+            if any(k in clean for k in ("nistP256", "Ed25519KeyPairGenerator", "X25519KeyPairGenerator", "SignatureAlgorithm.Ed25519", "KeyAgreementAlgorithm.X25519")):
+                findings.append({
+                    "file": str(filepath),
+                    "line": i,
+                    "type": "Code C# (.NET)",
+                    "detected": clean,
+                    "algo": ".NET Courbe 256 bits (P-256 / Ed25519 / X25519 — Exclue NSA PP-26-4956)",
+                    "risk": "CRITIQUE",
+                    "remediation": f"Durcir vers ECCurve.NamedCurves.nistP384 en transition et migrer vers System.Security.Cryptography.MLKem / MLDsa ({target_kem_algo()} / {target_dsa_algo()})."
+                })
+            elif any(k in clean for k in ("RSA.Create(", "RSACryptoServiceProvider", "ECDsa.Create(", "ECDiffieHellman.Create(")):
                 findings.append({
                     "file": str(filepath),
                     "line": i,
@@ -404,7 +578,7 @@ def scan_multilang_source(filepath: Path) -> list:
                     "detected": clean,
                     "algo": ".NET RSA / ECDsa Asymétrique Classique (Vulnérable à Shor)",
                     "risk": "CRITIQUE",
-                    "remediation": "Migrer vers System.Security.Cryptography.MLKem / MLDsa (.NET 9+) ou BouncyCastle.Cryptography PQC."
+                    "remediation": f"Migrer vers System.Security.Cryptography.MLKem / MLDsa (.NET 9+) avec {target_kem_algo()} / {target_dsa_algo()} ou BouncyCastle.Cryptography PQC."
                 })
             elif any(h in clean for h in ("SHA1.Create(", "SHA1Managed", "MD5.Create(", "MD5CryptoServiceProvider")):
                 findings.append({
@@ -414,21 +588,32 @@ def scan_multilang_source(filepath: Path) -> list:
                     "detected": clean,
                     "algo": "Hachage .NET SHA-1 / MD5 Obsolète",
                     "risk": "ÉLEVÉ",
-                    "remediation": "Remplacer par SHA256.Create() ou SHA3_256.Create()."
+                    "remediation": "Remplacer par SHA384.Create() (CNSA 2.0) ou SHA256.Create()."
+                })
+            elif is_cnsa2() and "SHA256.Create(" in clean:
+                findings.append({
+                    "file": str(filepath),
+                    "line": i,
+                    "type": "Code C# (.NET — CNSA 2.0)",
+                    "detected": clean,
+                    "algo": "Hachage .NET SHA-256 (Sous le seuil NSA CNSA 2.0)",
+                    "risk": "MOYEN",
+                    "remediation": "Remplacer par SHA384.Create() ou SHA512.Create() (NSA CNSA 2.0)."
                 })
 
-        # 5. Règles transverses JWT / OIDC / JWS (RS256, ES256, PS256...) tous langages
-        jwt_match = re.search(r'''(?:algorithm|algorithms|alg|SecurityAlgorithms)\s*(?:=|:|\.)\s*[\['"]?(RS256|RS384|RS512|ES256|ES384|ES512|PS256|PS384|PS512|RsaSha256|EcdsaSha256)''', clean)
+        # 5. Règles transverses JWT / OIDC / JWS (RS256, ES256, PS256, EdDSA...) tous langages
+        jwt_match = re.search(r'''(?:algorithm|algorithms|alg|SecurityAlgorithms)\s*(?:=|:|\.)\s*[\['"]?(RS256|RS384|RS512|ES256|ES384|ES512|PS256|PS384|PS512|EdDSA|RsaSha256|EcdsaSha256)\b''', clean)
         if jwt_match:
             jwt_alg = jwt_match.group(1)
+            nsa_tag = " — Courbe 256 bits exclue NSA PP-26-4956" if jwt_alg in ("ES256", "EdDSA", "EcdsaSha256") else " — Vulnérable à Shor"
             findings.append({
                 "file": str(filepath),
                 "line": i,
                 "type": "Authentification JWT / OIDC",
                 "detected": clean,
-                "algo": f"Signature JWS/JWT Asymétrique Classique ({jwt_alg} — Vulnérable à Shor)",
+                "algo": f"Signature JWS/JWT Asymétrique Classique ({jwt_alg}{nsa_tag})",
                 "risk": "CRITIQUE",
-                "remediation": f"Préparer la migration des jetons {jwt_alg} vers des signatures post-quantiques ML-DSA-65 (FIPS 204 / draft-ietf-jose-dilithium) ou jetons symétriques HMAC-SHA384 internes."
+                "remediation": f"Durcir {jwt_alg} vers ES384 (P-384) en transition et préparer la migration vers {target_dsa_algo()} (FIPS 204) ou HMAC-SHA384 interne."
             })
     return findings
 
@@ -460,6 +645,8 @@ def scan_sca_dependencies(filepath: Path) -> list:
             "pycryptodome": ((3, 20, 0), "MOYEN", "Mettre à niveau pycryptodome>=3.20.0 et hybrider les échanges asymétriques avec liboqs."),
             "rsa": ((999, 0, 0), "CRITIQUE", "Le paquet python-rsa pur repose sur RSA classique vulnérable à Shor. Migrer vers cryptography / liboqs."),
             "ecdsa": ((999, 0, 0), "CRITIQUE", "Le paquet python-ecdsa pur est vulnérable à Shor (et aux attaques par canal auxiliaire). Migrer vers cryptography / ML-DSA."),
+            "pynacl": ((999, 0, 0), "ÉLEVÉ", "PyNaCl repose sur Curve25519 / Ed25519 (256 bits, exclu NSA PP-26-4956). Planifier la migration vers P-384 / ML-KEM / ML-DSA."),
+            "ed25519": ((999, 0, 0), "CRITIQUE", "Le paquet python-ed25519 repose sur Ed25519 (256 bits, exclu NSA PP-26-4956 & vulnérable à Shor). Migrer vers ML-DSA."),
         }
         for i, line in enumerate(lines, start=1):
             clean = line.strip()
@@ -490,6 +677,9 @@ def scan_sca_dependencies(filepath: Path) -> list:
             "jsrsasign": ("ÉLEVÉ", "jsrsasign repose sur RSA/ECDSA classiques. Planifier la migration vers des jetons signés ML-DSA (FIPS 204)."),
             "elliptic": ("CRITIQUE", "La bibliothèque elliptic (ECDSA/ECDH classiques) est vulnérable à Shor et comporte des CVE critiques."),
             "rsa-pem": ("CRITIQUE", "Dépendance RSA classique vulnérable à l'algorithme de Shor."),
+            "tweetnacl": ("ÉLEVÉ", "tweetnacl repose sur Curve25519/Ed25519 (256 bits, exclu NSA PP-26-4956). Planifier la migration vers ML-KEM / ML-DSA."),
+            "@noble/ed25519": ("CRITIQUE", "@noble/ed25519 implémente Ed25519 (256 bits, exclu NSA PP-26-4956 & vulnérable à Shor). Migrer vers ML-DSA (FIPS 204)."),
+            "@noble/curves": ("ÉLEVÉ", "Vérifier l'absence de courbes 256 bits (P-256 / Ed25519 / X25519) dans @noble/curves et migrer vers @noble/post-quantum."),
             " ssh2": ("MOYEN", "Vérifier que ssh2>=1.15.0 est utilisé avec échange de clés hybride post-quantique."),
         }
         for i, line in enumerate(lines, start=1):
@@ -614,7 +804,17 @@ def scan_sca_dependencies(filepath: Path) -> list:
             clean = line.strip()
             if not clean or clean.startswith("#") or has_inline_ignore(clean):
                 continue
-            if re.match(r"^(rsa|ecdsa|p256|sha1|md-5)\s*=", clean):
+            if re.match(r"^(p256|k256|secp256k1|ed25519|ed25519-dalek|x25519-dalek)\s*=", clean):
+                findings.append({
+                    "file": str(filepath),
+                    "line": i,
+                    "type": "Dépendance SCA (Cargo)",
+                    "detected": clean,
+                    "algo": "Crate Rust courbe 256 bits (P-256 / Ed25519 / X25519 — Exclue NSA PP-26-4956)",
+                    "risk": "CRITIQUE",
+                    "remediation": f"Écarter les courbes 256 bits : adopter p384 en transition et les crates post-quantiques pqcrypto-mlkem / pqcrypto-mldsa ({target_kem_algo()} / {target_dsa_algo()})."
+                })
+            elif re.match(r"^(rsa|ecdsa|sha1|md-5)\s*=", clean):
                 findings.append({
                     "file": str(filepath),
                     "line": i,
@@ -622,7 +822,7 @@ def scan_sca_dependencies(filepath: Path) -> list:
                     "detected": clean,
                     "algo": "Crate Rust asymétrique/hachage classique",
                     "risk": "ÉLEVÉ",
-                    "remediation": "Adopter les crates post-quantiques pqcrypto-mlkem / pqcrypto-mldsa ou rustls (0.23+) avec X25519MLKEM768."
+                    "remediation": f"Adopter les crates post-quantiques pqcrypto-mlkem / pqcrypto-mldsa ou rustls (0.23+) avec {target_kem_hybrid()}."
                 })
 
     # 7. Dépendances IaC Helm (Chart.yaml) & Providers Terraform (.terraform.lock.hcl)
@@ -647,11 +847,12 @@ def scan_sca_dependencies(filepath: Path) -> list:
     return findings
 
 
-def inspect_x509_details(filepath: Path) -> tuple[str, str]:
-    """Extrait l'algorithme de signature, la taille de clé et la date d'expiration d'un certificat X.509 via OpenSSL."""
+def inspect_x509_details(filepath: Path) -> tuple[str, str, dict]:
+    """Extrait l'algorithme de signature, la taille de clé, la courbe elliptique et la date d'expiration d'un certificat X.509 via OpenSSL."""
+    meta = {"bits": 0, "curve": "", "pub_algo": "", "sig_algo": ""}
     openssl_bin = shutil.which("openssl")
     if not openssl_bin:
-        return ("Certificat X.509 Classique (RSA/ECDSA)", "Expiration non inspectée")
+        return ("Certificat X.509 Classique (RSA/ECDSA)", "Expiration non inspectée", meta)
     try:
         proc = subprocess.run(
             [openssl_bin, "x509", "-in", str(filepath), "-noout", "-text", "-enddate"],
@@ -659,20 +860,37 @@ def inspect_x509_details(filepath: Path) -> tuple[str, str]:
         )
         out = proc.stdout or ""
         sig_m = re.search(r"Signature Algorithm:\s*(.+)", out)
-        bits_m = re.search(r"Public-Key:\s*\((\d+\s*bit)\)", out)
+        pub_m = re.search(r"Public Key Algorithm:\s*(.+)", out)
+        bits_m = re.search(r"Public-Key:\s*\((\d+)\s*bit\)", out)
+        curve_m = re.search(r"(?:NIST CURVE|ASN1 OID):\s*(.+)", out)
         exp_m = re.search(r"notAfter=(.+)", out)
+
         sig_str = sig_m.group(1).strip() if sig_m else "RSA/ECDSA"
-        bits_str = f" ({bits_m.group(1)})" if bits_m else ""
+        pub_str = pub_m.group(1).strip() if pub_m else ""
+        bits_val = int(bits_m.group(1)) if bits_m else 0
+        curve_str = curve_m.group(1).strip() if curve_m else ""
+
+        meta["sig_algo"] = sig_str
+        meta["pub_algo"] = pub_str
+        meta["bits"] = bits_val
+        meta["curve"] = curve_str
+
+        detail_parts = []
+        if bits_val:
+            detail_parts.append(f"{bits_val} bit")
+        if curve_str:
+            detail_parts.append(curve_str)
+        detail_suffix = f" ({', '.join(detail_parts)})" if detail_parts else ""
         exp_str = f"Expire le : {exp_m.group(1).strip()}" if exp_m else "Certificat X.509 actif"
-        return (f"Certificat X.509 {sig_str}{bits_str}", exp_str)
+        return (f"Certificat X.509 {sig_str}{detail_suffix}", exp_str, meta)
     except Exception:
-        return ("Certificat X.509 Classique (RSA/ECDSA)", "Certificat X.509 statique")
+        return ("Certificat X.509 Classique (RSA/ECDSA)", "Certificat X.509 statique", meta)
 
 
 def scan_static_cert_or_key(filepath: Path) -> list:
     """
     Scanne les fichiers de certificats X.509 avec inspection cryptographique profonde
-    (.pem, .crt, .cer, .key, .pub) pour identifier l'algorithme, la taille de clé et l'expiration.
+    (.pem, .crt, .cer, .key, .pub) pour identifier l'algorithme, la courbe, la taille de clé et l'expiration.
     """
     findings = []
     content = filepath.read_text(encoding="utf-8", errors="ignore")
@@ -688,13 +906,39 @@ def scan_static_cert_or_key(filepath: Path) -> list:
                 "line": i,
                 "type": "Clé Statique (PKI)",
                 "detected": clean,
-                "algo": "Clé Privée Asymétrique Statique sur le disque (RSA/ECC)",
+                "algo": "Clé Privée Asymétrique Statique sur le disque (RSA/ECC/Ed25519)",
                 "risk": "CRITIQUE",
-                "remediation": "Révoquer la clé statique versionnée, utiliser un coffre-fort (Vault/KMS) et planifier l'hybridation PQC (ML-KEM / ML-DSA)."
+                "remediation": f"Révoquer la clé statique versionnée, utiliser un coffre-fort (Vault/KMS) et planifier l'hybridation PQC ({target_kem_algo()} / {target_dsa_algo()})."
             })
         elif "-----BEGIN CERTIFICATE-----" in clean:
-            algo_label, exp_detail = inspect_x509_details(filepath)
-            risk_lvl = "CRITIQUE" if ("1024" in algo_label or "sha1" in algo_label.lower() or "md5" in algo_label.lower()) else "MOYEN"
+            algo_label, exp_detail, meta = inspect_x509_details(filepath)
+            low_label = algo_label.lower()
+            curve_low = meta.get("curve", "").lower()
+            pub_low = meta.get("pub_algo", "").lower()
+            bits = meta.get("bits", 0)
+
+            is_weak_hash = ("sha1" in low_label) or ("md5" in low_label)
+            is_ec_key = ("ecdsa" in low_label) or ("ec" in pub_low) or bool(curve_low)
+            is_rsa_or_dsa = ("rsa" in low_label) or ("rsa" in pub_low) or ("dsa" in pub_low and "ecdsa" not in pub_low)
+            is_p256 = any(c in curve_low or c in low_label for c in ("p-256", "prime256v1", "secp256r1", "secp256k1")) or (is_ec_key and bits == 256)
+            is_ed25519 = ("ed25519" in low_label) or ("ed25519" in pub_low)
+            is_rsa_weak = is_rsa_or_dsa and (0 < bits < 3072)
+
+            if is_weak_hash or (is_rsa_or_dsa and 0 < bits <= 1024):
+                risk_lvl = "CRITIQUE"
+                rem_msg = f"Certificat obsolète (SHA-1/MD5 ou <= 1024 bits). Remplacer immédiatement par P-384 / RSA-3072+ puis {target_dsa_algo()} (FIPS 204)."
+            elif is_p256 or is_ed25519:
+                risk_lvl = "CRITIQUE"
+                algo_label = f"{algo_label} [Courbe 256 bits exclue NSA PP-26-4956 / fin confiance CA P-256 Chrome 2027]"
+                rem_msg = f"Écarter P-256 / Ed25519 : migrer immédiatement le certificat vers P-384 (secp384r1) ou RSA-3072+ en transition, puis {target_dsa_algo()} (FIPS 204)."
+            elif is_rsa_weak:
+                risk_lvl = "CRITIQUE" if is_cnsa2() else "ÉLEVÉ"
+                algo_label = f"{algo_label} [Sous le plancher transitoire NSA RSA-3072]"
+                rem_msg = f"Renforcer le certificat vers RSA-3072/4096 ou ECDSA P-384 en transition (CNSA 1.0), puis migrer vers {target_dsa_algo()} (FIPS 204)."
+            else:
+                risk_lvl = "MOYEN"
+                rem_msg = f"Inventorié dans le CBOM (transition P-384/RSA-3072+ tolérée). Planifier la migration vers {target_dsa_algo()} (FIPS 204) ou Merkle Tree Certificates (MTC)."
+
             findings.append({
                 "file": str(filepath),
                 "line": i,
@@ -702,43 +946,109 @@ def scan_static_cert_or_key(filepath: Path) -> list:
                 "detected": f"{clean} ({exp_detail})",
                 "algo": algo_label,
                 "risk": risk_lvl,
-                "remediation": "Inventorié dans le CBOM. Planifier la migration vers des certificats hybrides, ML-DSA (FIPS 204) ou Merkle Tree Certificates (MTC)."
+                "remediation": rem_msg
             })
-        elif clean.startswith("ssh-rsa ") or clean.startswith("ecdsa-sha2-"):
+        elif clean.startswith("ssh-ed25519 ") or clean.startswith("sk-ssh-ed25519@openssh.com "):
             findings.append({
                 "file": str(filepath),
                 "line": i,
                 "type": "Clé Publique SSH",
                 "detected": clean[:60] + "...",
-                "algo": "Clé SSH Asymétrique Classique (ssh-rsa / ecdsa vulnérable à Shor)",
-                "risk": "ÉLEVÉ",
-                "remediation": "Régénérer les clés SSH et configurer OpenSSH 9.9+ avec KexAlgorithms hybride 'mlkem768x25519-sha256,sntrup761x25519-sha512'."
+                "algo": "Clé SSH Ed25519 / EdDSA (Courbe 256 bits exclue NSA PP-26-4956 & vulnérable à Shor)",
+                "risk": "CRITIQUE",
+                "remediation": f"Écarter Ed25519 : générer des clés ECDSA P-384 (ssh-keygen -t ecdsa -b 384) en transition et activer KexAlgorithms '{target_ssh_kex()}'."
+            })
+        elif clean.startswith("ecdsa-sha2-nistp256 "):
+            findings.append({
+                "file": str(filepath),
+                "line": i,
+                "type": "Clé Publique SSH",
+                "detected": clean[:60] + "...",
+                "algo": "Clé SSH ECDSA P-256 (Courbe 256 bits exclue NSA PP-26-4956 & vulnérable à Shor)",
+                "risk": "CRITIQUE",
+                "remediation": f"Remplacer P-256 par ECDSA P-384 (ssh-keygen -t ecdsa -b 384) en transition et configurer KexAlgorithms '{target_ssh_kex()}'."
+            })
+        elif clean.startswith("ssh-rsa ") or clean.startswith("ecdsa-sha2-"):
+            is_p384_or_521 = clean.startswith("ecdsa-sha2-nistp384 ") or clean.startswith("ecdsa-sha2-nistp521 ")
+            findings.append({
+                "file": str(filepath),
+                "line": i,
+                "type": "Clé Publique SSH",
+                "detected": clean[:60] + "...",
+                "algo": "Clé SSH ECDSA P-384/P-521 (Transition tolérée, non PQC)" if is_p384_or_521 else "Clé SSH Asymétrique Classique (ssh-rsa vulnérable à Shor)",
+                "risk": "MOYEN" if is_p384_or_521 else "ÉLEVÉ",
+                "remediation": f"Configurer OpenSSH 9.9+ avec KexAlgorithms hybride '{target_ssh_kex()}' et planifier les signatures {target_dsa_algo()}."
             })
 
     return findings
 
 
 def scan_ssh_and_proxy_configs(filepath: Path) -> list:
-    """Scanne sshd_config, ssh_config, Caddyfile et haproxy.cfg pour détecter l'absence de KEX post-quantique."""
+    """Scanne sshd_config, ssh_config, Caddyfile et haproxy.cfg pour détecter l'absence de KEX post-quantique et les courbes 256 bits."""
     findings = []
     fname = filepath.name.lower()
     content = filepath.read_text(encoding="utf-8", errors="ignore")
     lines = content.splitlines()
+    low_content = content.lower()
 
     if fname in ("sshd_config", "ssh_config"):
-        has_pqc_kex = any(k in content.lower() for k in ("mlkem768x25519", "sntrup761x25519"))
+        if is_cnsa2():
+            has_pqc_kex = any(k in low_content for k in ("mlkem1024nistp384", "secp384r1mlkem1024"))
+            has_weak_hybrid = ("mlkem768x25519" in low_content) or ("sntrup761x25519" in low_content)
+        else:
+            has_pqc_kex = any(k in low_content for k in ("mlkem768x25519", "sntrup761x25519", "mlkem1024nistp384"))
+            has_weak_hybrid = False
+
         if not has_pqc_kex:
-            findings.append({
-                "file": str(filepath),
-                "line": 1,
-                "type": "Infra SSH (OpenSSH)",
-                "detected": f"Configuration {filepath.name} sans KexAlgorithms post-quantique",
-                "algo": "Échange de clés SSH classique (ECDH / Diffie-Hellman vulnérable à HNDL)",
-                "risk": "ÉLEVÉ",
-                "remediation": "Ajouter 'KexAlgorithms mlkem768x25519-sha256,sntrup761x25519-sha512@openssh.com,curve25519-sha256' (OpenSSH 9.0+/9.9+)."
-            })
+            if is_cnsa2() and has_weak_hybrid:
+                findings.append({
+                    "file": str(filepath),
+                    "line": 1,
+                    "type": "Infra SSH (OpenSSH — CNSA 2.0)",
+                    "detected": f"Configuration {filepath.name} utilisant X25519 + ML-KEM-768 (non conforme CNSA 2.0)",
+                    "algo": "KEX hybride X25519 / ML-KEM-768 (Exclu NSA CNSA 2.0)",
+                    "risk": "MOYEN",
+                    "remediation": f"Migrer vers 'KexAlgorithms {target_ssh_kex()}' (P-384 + ML-KEM-1024, sans Curve25519)."
+                })
+            else:
+                findings.append({
+                    "file": str(filepath),
+                    "line": 1,
+                    "type": "Infra SSH (OpenSSH)",
+                    "detected": f"Configuration {filepath.name} sans KexAlgorithms post-quantique",
+                    "algo": "Échange de clés SSH classique (ECDH / Diffie-Hellman vulnérable à HNDL)",
+                    "risk": "ÉLEVÉ",
+                    "remediation": f"Ajouter 'KexAlgorithms {target_ssh_kex()}' (OpenSSH 9.9+)."
+                })
+
+        for i, line in enumerate(lines, start=1):
+            clean = line.strip()
+            if not clean or clean.startswith("#") or has_inline_ignore(clean):
+                continue
+            low = clean.lower()
+            if any(tok in low for tok in ("ssh_host_ed25519_key", "ssh-ed25519", "ecdsa-sha2-nistp256")):
+                findings.append({
+                    "file": str(filepath),
+                    "line": i,
+                    "type": "Infra SSH (OpenSSH)",
+                    "detected": clean,
+                    "algo": "Clé hôte / algorithme SSH 256 bits (Ed25519 / P-256 — Exclu NSA PP-26-4956)",
+                    "risk": "CRITIQUE" if is_cnsa2() else "ÉLEVÉ",
+                    "remediation": "Privilégier une clé hôte ECDSA P-384 (ecdsa-sha2-nistp384) ou RSA-3072+ en transition et préparer les signatures ML-DSA."
+                })
+            elif "kexalgorithms" in low and "curve25519-sha256" in low:
+                findings.append({
+                    "file": str(filepath),
+                    "line": i,
+                    "type": "Infra SSH (OpenSSH)",
+                    "detected": clean,
+                    "algo": "Fallback SSH curve25519-sha256 (Courbe 256 bits exclue NSA PP-26-4956)",
+                    "risk": "ÉLEVÉ" if is_cnsa2() else "MOYEN",
+                    "remediation": f"Remplacer le fallback curve25519-sha256 par ecdh-sha2-nistp384 : 'KexAlgorithms {target_ssh_kex()}'."
+                })
+
     elif fname == "haproxy.cfg":
-        if "ssl-default-bind-options" in content.lower() and "tlsv1.3" not in content.lower():
+        if "ssl-default-bind-options" in low_content and "tlsv1.3" not in low_content:
             findings.append({
                 "file": str(filepath),
                 "line": 1,
@@ -746,19 +1056,20 @@ def scan_ssh_and_proxy_configs(filepath: Path) -> list:
                 "detected": "ssl-default-bind-options sans force-tlsv13",
                 "algo": "HAProxy TLS < 1.3 ou sans courbes PQC",
                 "risk": "CRITIQUE",
-                "remediation": "Configurer 'ssl-default-bind-options ssl-min-ver TLSv1.3' et 'ssl-default-bind-curves X25519MLKEM768:X25519'."
+                "remediation": f"Configurer 'ssl-default-bind-options ssl-min-ver TLSv1.3' et 'ssl-default-bind-curves {target_nginx_curves()}'."
             })
     return findings
 
 
 def scan_nginx_config(filepath: Path) -> list:
-    """Scanne les fichiers de configuration Nginx pour vérifier la présence de TLS hybride PQC."""
+    """Scanne les fichiers de configuration Nginx pour vérifier TLS 1.3, l'hybridation PQC et l'absence de courbes 256 bits."""
     findings = []
     content = filepath.read_text(encoding="utf-8", errors="ignore")
     lines = content.splitlines()
 
     has_ssl = False
     has_pqc_curves = False
+    has_cnsa2_curves = False
 
     for i, line in enumerate(lines, start=1):
         clean_line = line.strip()
@@ -777,10 +1088,40 @@ def scan_nginx_config(filepath: Path) -> list:
                     "remediation": "Activer TLSv1.3 (prérequis obligatoire pour l'échange de clés post-quantique ML-KEM)."
                 })
         if "ssl_ecdh_curve" in clean_line:
-            if "MLKEM" in clean_line.upper() or "KYBER" in clean_line.upper():
+            has_ssl = True
+            up = clean_line.upper()
+            if "MLKEM1024" in up or "SECP384R1MLKEM1024" in up:
+                has_cnsa2_curves = True
+                has_pqc_curves = True
+            elif "MLKEM" in up or "KYBER" in up:
                 has_pqc_curves = True
 
-    if has_ssl and not has_pqc_curves:
+            # Détecter les courbes 256 bits explicites (prime256v1 / secp256r1 / P-256 ou fallback X25519 nu)
+            curves_val = re.sub(r"^ssl_ecdh_curve\s+", "", clean_line).rstrip(";").strip()
+            curve_tokens = [tok.strip().lower() for tok in curves_val.split(":") if tok.strip()]
+            weak_256_tokens = [tok for tok in curve_tokens if tok in ("prime256v1", "secp256r1", "p-256", "x25519")]
+            if weak_256_tokens:
+                findings.append({
+                    "file": str(filepath),
+                    "line": i,
+                    "type": "Infra (Nginx)",
+                    "detected": clean_line,
+                    "algo": f"Courbe Nginx 256 bits ({', '.join(weak_256_tokens)} — Exclue NSA PP-26-4956)",
+                    "risk": "CRITIQUE" if is_cnsa2() else "ÉLEVÉ",
+                    "remediation": f"Écarter les courbes 256 bits en fallback et configurer 'ssl_ecdh_curve {target_nginx_curves()};'."
+                })
+
+    if has_ssl and is_cnsa2() and not has_cnsa2_curves:
+        findings.append({
+            "file": str(filepath),
+            "line": 1,
+            "type": "Infra (Nginx — CNSA 2.0)",
+            "detected": "Absence de groupe hybride NSA CNSA 2.0 (ML-KEM-1024 / P-384)",
+            "algo": "Échange de clés non conforme NSA CNSA 2.0 (ML-KEM-768 ou ECDHE classique)",
+            "risk": "MOYEN",
+            "remediation": "Configurer 'ssl_ecdh_curve SecP384r1MLKEM1024:secp384r1;' (NIST FIPS 203 Niv. 5 / NSA CNSA 2.0)."
+        })
+    elif has_ssl and not has_pqc_curves:
         findings.append({
             "file": str(filepath),
             "line": 1,
@@ -788,7 +1129,7 @@ def scan_nginx_config(filepath: Path) -> list:
             "detected": "Absence de courbe hybride PQC",
             "algo": "Échange de clés ECDHE classique",
             "risk": "MOYEN",
-            "remediation": "Ajouter 'ssl_ecdh_curve X25519MLKEM768:X25519;' (Supporté dès OpenSSL 3.2+ / Nginx récent)."
+            "remediation": f"Ajouter 'ssl_ecdh_curve {target_nginx_curves()};' (Supporté dès OpenSSL 3.2+ / Nginx récent)."
         })
     return findings
 
@@ -862,16 +1203,17 @@ def scan_dockerfile(filepath: Path) -> list:
                 "remediation": "Mettre à niveau vers OpenSSL 3.2+ (ou 3.5+) avec oqs-provider pour supporter ML-KEM (FIPS 203) et ML-DSA (FIPS 204)."
             })
 
-        # 3. Détection de génération de clés RSA/ECDSA en ligne de commande dans le Dockerfile
-        if "openssl genrsa" in lower_line or "ssh-keygen -t rsa" in lower_line or "ecparam" in lower_line:
+        # 3. Détection de génération de clés RSA/ECDSA/Ed25519 en ligne de commande dans le Dockerfile
+        if any(k in lower_line for k in ("openssl genrsa", "ssh-keygen -t rsa", "ssh-keygen -t ed25519", "ssh-keygen -t ecdsa", "ecparam", "genpkey -algorithm ed25519", "genpkey -algorithm x25519", "genpkey -algorithm rsa")):
+            is_ed25519_cmd = ("ed25519" in lower_line) or ("x25519" in lower_line)
             findings.append({
                 "file": str(filepath),
                 "line": i,
                 "type": "Conteneur (Docker)",
                 "detected": clean_line,
-                "algo": "Génération de clé RSA/ECC dans l'image",
+                "algo": "Génération de clé Ed25519/X25519 dans l'image (Exclue NSA PP-26-4956)" if is_ed25519_cmd else "Génération de clé RSA/ECC dans l'image",
                 "risk": "CRITIQUE",
-                "remediation": "Ne pas générer de clés asymétriques classiques dans le build Docker ; utiliser des certificats hybrides injectés au runtime."
+                "remediation": f"Ne pas générer de clés asymétriques classiques (ni Ed25519/P-256) dans le build Docker ; injecter des certificats P-384 / hybrides ({target_dsa_algo()}) au runtime."
             })
 
     return findings
@@ -925,11 +1267,13 @@ def scan_live_tls_endpoint(target_url: str) -> list:
     openssl_bin = shutil.which("openssl")
     negotiated_group = ""
     cert_sig_algo = ""
+    cert_pub_bits = 0
+    cert_curve = ""
 
     if openssl_bin:
         try:
             proc = subprocess.run(
-                [openssl_bin, "s_client", "-connect", endpoint_label, "-servername", hostname, "-brief"],
+                [openssl_bin, "s_client", "-connect", endpoint_label, "-servername", hostname],
                 input="",
                 capture_output=True,
                 text=True,
@@ -942,13 +1286,50 @@ def scan_live_tls_endpoint(target_url: str) -> list:
                 low = line.lower()
                 if "Server Temp Key" in line or "Peer Temp Key" in line or "Negotiated TLS1.3 group" in line:
                     negotiated_group = line.strip()
-                elif "peer signing digest" in low or "signature type" in low:
+                elif "peer signing digest" in low or "peer signature type" in low or "signature type" in low:
                     cert_sig_algo = line.strip()
+                elif "server public key is" in low:
+                    m_bits = re.search(r"(\d+)\s*bit", low)
+                    if m_bits:
+                        cert_pub_bits = int(m_bits.group(1))
+            # Inspecter le certificat leaf PEM extrait de la sortie s_client pour identifier la courbe (P-256 vs P-384)
+            m_pem = re.search(r"(-----BEGIN CERTIFICATE-----.*?-----END CERTIFICATE-----)", output, flags=re.DOTALL)
+            if m_pem:
+                p_cert = subprocess.run(
+                    [openssl_bin, "x509", "-noout", "-text"],
+                    input=m_pem.group(1),
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    errors="ignore",
+                    timeout=4
+                )
+                c_out = p_cert.stdout or ""
+                m_c = re.search(r"(?:NIST CURVE|ASN1 OID):\s*(.+)", c_out)
+                if m_c:
+                    cert_curve = m_c.group(1).strip()
+                if not cert_pub_bits:
+                    m_b = re.search(r"Public-Key:\s*\((\d+)\s*bit\)", c_out)
+                    if m_b:
+                        cert_pub_bits = int(m_b.group(1))
         except Exception:
             pass
 
-    is_pqc_hybrid = any(k in negotiated_group.upper() for k in ("MLKEM", "KYBER"))
-    if not is_pqc_hybrid:
+    up_group = negotiated_group.upper()
+    is_cnsa2_hybrid = ("MLKEM1024" in up_group) or ("SECP384R1MLKEM1024" in up_group)
+    is_pqc_hybrid = any(k in up_group for k in ("MLKEM", "KYBER"))
+
+    if is_cnsa2() and is_pqc_hybrid and not is_cnsa2_hybrid:
+        findings.append({
+            "file": endpoint_label,
+            "line": port,
+            "type": "Réseau (TLS Live — CNSA 2.0)",
+            "detected": negotiated_group,
+            "algo": "Échange hybride X25519MLKEM768 non conforme NSA CNSA 2.0 (Niv. 3 / X25519)",
+            "risk": "MOYEN",
+            "remediation": "Migrer vers le groupe hybride CNSA 2.0 'SecP384r1MLKEM1024' (P-384 + ML-KEM-1024, NIST Niv. 5)."
+        })
+    elif not is_pqc_hybrid:
         detected_kem = negotiated_group if negotiated_group else f"Handshake {tls_version} ({cipher_name}) sans KEM hybride"
         findings.append({
             "file": endpoint_label,
@@ -957,26 +1338,45 @@ def scan_live_tls_endpoint(target_url: str) -> list:
             "detected": detected_kem,
             "algo": "Échange de clés TLS non hybridé (ECDHE classique)",
             "risk": "MOYEN",
-            "remediation": "Activer la courbe hybride 'X25519MLKEM768:X25519' (OpenSSL 3.2+ / Nginx / Cloudflare) contre Harvest Now, Decrypt Later."
+            "remediation": f"Activer la courbe hybride '{target_nginx_curves()}' (OpenSSL 3.2+ / Nginx / Cloudflare) contre Harvest Now, Decrypt Later."
         })
     else:
         console.print(f"[bold green]🔒 Échange de clés hybride Post-Quantique actif sur {endpoint_label} ({negotiated_group})[/bold green]")
+
+    cert_low = (cert_sig_algo + " " + cert_curve).lower()
+    is_leaf_p256 = any(k in cert_low for k in ("p-256", "prime256v1", "secp256r1")) or ("ecdsa" in cert_low and cert_pub_bits == 256)
+    is_leaf_ed25519 = "ed25519" in cert_low
+    is_leaf_rsa_weak = ("rsa" in cert_low) and (0 < cert_pub_bits < 3072)
+
+    if is_leaf_p256 or is_leaf_ed25519:
+        cert_risk = "CRITIQUE"
+        cert_algo = f"Certificat X.509 {cert_curve or 'P-256/Ed25519'} ({cert_pub_bits or 256} bit — Exclu NSA PP-26-4956 / fin confiance CA P-256 Chrome 2027)"
+        cert_rem = f"Écarter P-256 / Ed25519 : renouveler la chaîne de certificats en ECDSA P-384 (ou RSA-3072+) puis migrer vers {target_dsa_algo()} (FIPS 204)."
+    elif is_leaf_rsa_weak:
+        cert_risk = "CRITIQUE" if is_cnsa2() else "ÉLEVÉ"
+        cert_algo = f"Certificat X.509 RSA-{cert_pub_bits} (Sous le plancher transitoire NSA RSA-3072)"
+        cert_rem = f"Migrer vers ECDSA P-384 ou RSA-3072/4096 en transition, puis {target_dsa_algo()} (FIPS 204)."
+    else:
+        cert_risk = "MOYEN"
+        bits_lbl = f" ({cert_pub_bits} bit{', ' + cert_curve if cert_curve else ''})" if cert_pub_bits else ""
+        cert_algo = f"Certificat X.509 Asymétrique Classique{bits_lbl}"
+        cert_rem = f"Inventorié dans le CBOM. Planifier la migration PKI vers des certificats hybrides ou {target_dsa_algo()} (FIPS 204) d'ici 2028-2030."
 
     findings.append({
         "file": endpoint_label,
         "line": port,
         "type": "Certificat (X.509)",
         "detected": cert_sig_algo or f"Certificat leaf sur {cipher_name}",
-        "algo": "Certificat X.509 Asymétrique Classique (RSA/ECDSA)",
-        "risk": "MOYEN",
-        "remediation": "Inventorié dans le CBOM. Planifier la migration PKI vers des certificats hybrides ou ML-DSA (FIPS 204) d'ici 2028-2030."
+        "algo": cert_algo,
+        "risk": cert_risk,
+        "remediation": cert_rem
     })
 
     return findings
 
 
 def scan_yaml_iac(filepath: Path) -> list:
-    """Scanne les fichiers YAML (Traefik & Kubernetes Ingress) pour vérifier TLS 1.3 et l'hybridation PQC."""
+    """Scanne les fichiers YAML (Traefik, Kubernetes Ingress, Envoy & Istio) pour vérifier TLS 1.3, PQC et l'absence de courbes 256 bits."""
     findings = []
     content = filepath.read_text(encoding="utf-8", errors="ignore")
     lines = content.splitlines()
@@ -985,8 +1385,13 @@ def scan_yaml_iac(filepath: Path) -> list:
     is_k8s_ingress = ("kind: ingress" in lower_content) or ("networking.k8s.io" in lower_content)
     is_cert_manager = ("kind: certificate" in lower_content) and ("cert-manager.io" in lower_content)
 
+    def _has_required_pqc(text_low: str) -> bool:
+        if is_cnsa2():
+            return ("mlkem1024" in text_low) or ("secp384r1mlkem1024" in text_low)
+        return any(k in text_low for k in ("mlkem", "kyber", "x25519mlkem768"))
+
     if is_k8s_ingress and "tls:" in lower_content:
-        has_pqc_curve = any(k in lower_content for k in ("mlkem", "kyber", "x25519mlkem768"))
+        has_pqc_curve = _has_required_pqc(lower_content)
         for i, line in enumerate(lines, start=1):
             clean = line.strip()
             if clean.startswith("#") or has_inline_ignore(clean):
@@ -1006,10 +1411,10 @@ def scan_yaml_iac(filepath: Path) -> list:
                 "file": str(filepath),
                 "line": 1,
                 "type": "Infra (K8s Ingress)",
-                "detected": "Terminaison TLS Ingress sans courbe hybride PQC",
-                "algo": "K8s Ingress ECDHE Classique",
+                "detected": f"Terminaison TLS Ingress sans courbe hybride {target_kem_hybrid()}",
+                "algo": "K8s Ingress non conforme CNSA 2.0 (ML-KEM-1024 requis)" if is_cnsa2() else "K8s Ingress ECDHE Classique",
                 "risk": "MOYEN",
-                "remediation": "Ajouter l'annotation 'nginx.ingress.kubernetes.io/server-snippet: ssl_ecdh_curve X25519MLKEM768:X25519;'."
+                "remediation": f"Ajouter l'annotation 'nginx.ingress.kubernetes.io/server-snippet: ssl_ecdh_curve {target_nginx_curves()};'."
             })
 
     if is_cert_manager:
@@ -1017,27 +1422,39 @@ def scan_yaml_iac(filepath: Path) -> list:
             clean = line.strip()
             if has_inline_ignore(clean):
                 continue
-            if "algorithm:" in clean.lower() and any(a in clean.upper() for a in ("RSA", "ECDSA")):
+            if "algorithm:" in clean.lower() and any(a in clean.upper() for a in ("RSA", "ECDSA", "ED25519")):
+                is_ed = "ED25519" in clean.upper()
                 findings.append({
                     "file": str(filepath),
                     "line": i,
                     "type": "Infra (Cert-Manager K8s)",
                     "detected": clean,
-                    "algo": "Clé privée X.509 Asymétrique Classique (RSA/ECDSA)",
-                    "risk": "MOYEN",
-                    "remediation": "Inventorié dans le CBOM. Préparer la migration PKI vers des certificats hybrides ou ML-DSA (FIPS 204)."
+                    "algo": "Cert-Manager Ed25519 (Exclu NSA PP-26-4956)" if is_ed else "Clé privée X.509 Asymétrique Classique (RSA/ECDSA)",
+                    "risk": "CRITIQUE" if is_ed else "MOYEN",
+                    "remediation": f"Utiliser ECDSA size: 384 (P-384) en transition et préparer la migration PKI vers {target_dsa_algo()} (FIPS 204)."
+                })
+            elif re.match(r"^size:\s*256\b", clean.lower()):
+                findings.append({
+                    "file": str(filepath),
+                    "line": i,
+                    "type": "Infra (Cert-Manager K8s)",
+                    "detected": clean,
+                    "algo": "Cert-Manager ECDSA 256 bits / P-256 (Exclu NSA PP-26-4956)",
+                    "risk": "CRITIQUE",
+                    "remediation": f"Passer 'size: 384' (P-384) en transition puis planifier la migration vers {target_dsa_algo()} (FIPS 204)."
                 })
 
     is_traefik = ("tls:" in lower_content) and (
         "options:" in lower_content or "curvepreferences" in lower_content or "minversion" in lower_content or "entrypoints" in lower_content
     )
     if is_traefik:
-        has_traefik_pqc = any(k in lower_content for k in ("mlkem", "kyber", "x25519mlkem768"))
+        has_traefik_pqc = _has_required_pqc(lower_content)
         for i, line in enumerate(lines, start=1):
             clean = line.strip()
             if clean.startswith("#") or has_inline_ignore(clean):
                 continue
-            if "minversion" in clean.lower() and "versiontls13" not in clean.lower() and "tlsv1.3" not in clean.lower():
+            low = clean.lower()
+            if "minversion" in low and "versiontls13" not in low and "tlsv1.3" not in low:
                 findings.append({
                     "file": str(filepath),
                     "line": i,
@@ -1047,21 +1464,31 @@ def scan_yaml_iac(filepath: Path) -> list:
                     "risk": "CRITIQUE",
                     "remediation": "Définir 'minVersion: VersionTLS13' dans tls.options de Traefik."
                 })
+            if re.match(r"^-\s*(curvep256|x25519)\b", low):
+                findings.append({
+                    "file": str(filepath),
+                    "line": i,
+                    "type": "Infra (Traefik)",
+                    "detected": clean,
+                    "algo": "Courbe Traefik 256 bits (CurveP256 / X25519 — Exclue NSA PP-26-4956)",
+                    "risk": "CRITIQUE" if is_cnsa2() else "ÉLEVÉ",
+                    "remediation": f"Remplacer par 'curvePreferences: [{target_kem_hybrid()}, CurveP384]' (zéro fallback 256 bits)."
+                })
         if not has_traefik_pqc:
             findings.append({
                 "file": str(filepath),
                 "line": 1,
                 "type": "Infra (Traefik)",
-                "detected": "Absence de courbe post-quantique dans curvePreferences",
-                "algo": "Traefik ECDHE Classique",
+                "detected": f"Absence de courbe post-quantique {target_kem_hybrid()} dans curvePreferences",
+                "algo": "Traefik non conforme CNSA 2.0 (ML-KEM-1024 requis)" if is_cnsa2() else "Traefik ECDHE Classique",
                 "risk": "MOYEN",
-                "remediation": "Configurer 'curvePreferences: [X25519MLKEM768, X25519]' dans tls.options (Traefik v3.1+)."
+                "remediation": f"Configurer 'curvePreferences: [{target_kem_hybrid()}, CurveP384]' dans tls.options (Traefik v3.1+)."
             })
 
     # Support Envoy Proxy (DownstreamTlsContext / ecdh_curves / tls_minimum_protocol_version)
     is_envoy = ("downstreamtlscontext" in lower_content) or ("envoy.transport_sockets.tls" in lower_content) or ("common_tls_context" in lower_content)
     if is_envoy:
-        has_envoy_pqc = any(k in lower_content for k in ("mlkem", "kyber", "x25519mlkem768"))
+        has_envoy_pqc = _has_required_pqc(lower_content)
         for i, line in enumerate(lines, start=1):
             clean = line.strip()
             if clean.startswith("#") or has_inline_ignore(clean):
@@ -1081,10 +1508,10 @@ def scan_yaml_iac(filepath: Path) -> list:
                 "file": str(filepath),
                 "line": 1,
                 "type": "Infra (Envoy Proxy)",
-                "detected": "DownstreamTlsContext sans groupe hybride dans ecdh_curves",
-                "algo": "Envoy Proxy mTLS / TLS ECDHE Classique",
+                "detected": f"DownstreamTlsContext sans groupe hybride {target_kem_hybrid()} dans ecdh_curves",
+                "algo": "Envoy Proxy non conforme CNSA 2.0" if is_cnsa2() else "Envoy Proxy mTLS / TLS ECDHE Classique",
                 "risk": "MOYEN",
-                "remediation": "Ajouter 'ecdh_curves: [X25519MLKEM768, X25519]' dans tls_params d'Envoy Proxy."
+                "remediation": f"Ajouter 'ecdh_curves: [{target_kem_hybrid()}, P-384]' dans tls_params d'Envoy Proxy."
             })
 
     # Support Istio Service Mesh (kind: Gateway / DestinationRule)
@@ -1122,14 +1549,26 @@ def scan_terraform_file(filepath: Path) -> list:
         low = clean.lower()
 
         if "algorithm" in low and "=" in low and any(alg in clean.upper() for alg in ('"RSA"', '"ECDSA"', '"ED25519"')):
+            is_ed = '"ED25519"' in clean.upper()
             findings.append({
                 "file": str(filepath),
                 "line": i,
                 "type": "IaC (Terraform)",
                 "detected": clean,
-                "algo": "Génération de clé Terraform RSA / ECDSA (Vulnérable à Shor)",
+                "algo": "Génération de clé Terraform ED25519 (Courbe 256 bits exclue NSA PP-26-4956)" if is_ed else "Génération de clé Terraform RSA / ECDSA (Vulnérable à Shor)",
                 "risk": "CRITIQUE",
-                "remediation": "Remplacer les clés statiques RSA/ECDSA par des mécanismes d'encapsulation hybrides (ML-KEM) ou signatures ML-DSA."
+                "remediation": f"Écarter ED25519/P-256 (utiliser P-384 / RSA-3072+ en transition) et migrer vers {target_kem_algo()} / {target_dsa_algo()}."
+            })
+
+        if "ecdsa_curve" in low and "=" in low and any(c in clean.upper() for c in ('"P256"', '"P224"')):
+            findings.append({
+                "file": str(filepath),
+                "line": i,
+                "type": "IaC (Terraform)",
+                "detected": clean,
+                "algo": "Courbe Terraform ECDSA P-256/P-224 (Exclue NSA PP-26-4956)",
+                "risk": "CRITIQUE",
+                "remediation": f"Remplacer par 'ecdsa_curve = \"P384\"' en transition et planifier la migration vers {target_dsa_algo()} (FIPS 204)."
             })
 
         if ("ssl_policy" in low or "security_policy" in low or "minimum_protocol_version" in low) and (
@@ -1193,15 +1632,22 @@ def simulate_mtu_impact(target_url: str = None, findings: list = None) -> dict:
     classical_client_hello = 320  # X25519 key_share (32B) + extensions TLS 1.3
     mlkem768_pubkey_bytes = 1184
     mlkem768_ciphertext_bytes = 1088
-    mldsa65_cert_chain_bytes = 7850  # 2 certificats (Intermediate + Leaf) signés ML-DSA-65 (~3309B sig + 1952B pubkey chacun)
-    mtc_merkle_proof_bytes = 960     # Preuve d'inclusion Merkle Tree Certificate (MTC)
+    mlkem1024_pubkey_bytes = 1568
+    mlkem1024_ciphertext_bytes = 1568
+    mldsa65_cert_chain_bytes = 7850   # 2 certificats (Intermediate + Leaf) signés ML-DSA-65 (~3309B sig + 1952B pubkey chacun)
+    mldsa87_cert_chain_bytes = 14700  # 2 certificats signés ML-DSA-87 (CNSA 2.0 : ~4627B sig + 2592B pubkey chacun)
+    mtc_merkle_proof_bytes = 960      # Preuve d'inclusion Merkle Tree Certificate (MTC)
 
     pqc_client_hello = classical_client_hello + mlkem768_pubkey_bytes  # ~1504 octets
+    cnsa2_client_hello = (classical_client_hello - 32 + 97) + mlkem1024_pubkey_bytes  # ~1953 octets (P-384 + ML-KEM-1024)
     pqc_server_flight_mldsa = 280 + mlkem768_ciphertext_bytes + mldsa65_cert_chain_bytes  # ~9218 octets
+    cnsa2_server_flight_mldsa87 = 280 + mlkem1024_ciphertext_bytes + mldsa87_cert_chain_bytes  # ~16548 octets
     pqc_server_flight_mtc = 280 + mlkem768_ciphertext_bytes + mtc_merkle_proof_bytes      # ~2328 octets
 
     ch_segments = (pqc_client_hello + mss - 1) // mss
+    cnsa2_ch_segments = (cnsa2_client_hello + mss - 1) // mss
     sh_mldsa_segments = (pqc_server_flight_mldsa + mss - 1) // mss
+    cnsa2_sh_segments = (cnsa2_server_flight_mldsa87 + mss - 1) // mss
     sh_mtc_segments = (pqc_server_flight_mtc + mss - 1) // mss
 
     sim_table = Table(
@@ -1242,18 +1688,27 @@ def simulate_mtu_impact(target_url: str = None, findings: list = None) -> dict:
         f"{ch_segments + sh_mtc_segments} segments",
         "[bold green]✓ +1.1 ms (Zéro dépassement initcwnd TCP)[/bold green]"
     )
+    sim_table.add_row(
+        "5. NSA CNSA 2.0 (SecP384r1MLKEM1024 + Chaîne ML-DSA-87)",
+        f"{cnsa2_client_hello} B ({cnsa2_ch_segments} segs)",
+        f"{cnsa2_server_flight_mldsa87} B ({cnsa2_sh_segments} segs)",
+        f"{cnsa2_ch_segments + cnsa2_sh_segments} segments",
+        "[bold magenta]🛡️ +6.5 ms (NIST Niv. 5 — Zéro courbe 256 bits, vérifier initcwnd/MTU)[/bold magenta]"
+    )
 
     console.print("\n")
     console.print(sim_table)
     console.print(
-        "[dim]💡 Diagnostic MTU Shorless : Activez dès maintenant X25519MLKEM768 (Scénario 2) et vérifiez que vos Load Balancers "
+        f"[dim]💡 Diagnostic MTU Shorless ({get_profile_label()}) : Activez {target_kem_hybrid()} dès maintenant et vérifiez que vos Load Balancers "
         "autorisent les ClientHello > 1460 octets (TCP Jumbo / Path MTU Discovery actif).[/dim]\n"
     )
     return {
         "mtu": mtu_limit,
         "mss": mss,
         "pqc_client_hello_bytes": pqc_client_hello,
+        "cnsa2_client_hello_bytes": cnsa2_client_hello,
         "pqc_server_mldsa_bytes": pqc_server_flight_mldsa,
+        "cnsa2_server_mldsa87_bytes": cnsa2_server_flight_mldsa87,
         "pqc_server_mtc_bytes": pqc_server_flight_mtc
     }
 
@@ -1275,7 +1730,11 @@ def generate_cyclonedx_cbom(findings: list, output_path: str):
         "version": 1,
         "metadata": {
             "timestamp": datetime.now(timezone.utc).isoformat(),
-            "tools": [{"vendor": "Shorless", "name": "shorless-scanner", "version": SCANNER_VERSION}]
+            "tools": [{"vendor": "Shorless", "name": "shorless-scanner", "version": SCANNER_VERSION}],
+            "properties": [
+                {"name": "shorless:profile", "value": "cnsa2" if is_cnsa2() else "anssi"},
+                {"name": "shorless:standard", "value": get_profile_label()}
+            ]
         },
         "components": []
     }
@@ -1314,7 +1773,7 @@ def generate_sarif_report(findings: list, output_path: str):
                 "shortDescription": {"text": f"Risque Post-Quantique ({f['type']})"},
                 "fullDescription": {"text": "Détection d'algorithmes, de dépendances ou de configurations TLS vulnérables à l'algorithme de Shor ou Grover."},
                 "help": {"text": f["remediation"]},
-                "properties": {"tags": ["security", "post-quantum", "cryptography", "cbom", "nis2"]}
+                "properties": {"tags": ["security", "post-quantum", "cryptography", "cbom", "nis2", "cnsa-2.0", "nsa-pp-26-4956"]}
             }
 
         uri = str(f["file"]).replace("\\", "/").lstrip("./")
@@ -1334,7 +1793,7 @@ def generate_sarif_report(findings: list, output_path: str):
 
     sarif_doc = {
         "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
-        "version": "1.0.2",
+        "version": "2.1.0",
         "runs": [{
             "tool": {
                 "driver": {
@@ -1438,7 +1897,7 @@ def generate_executive_html_report(findings: list, output_path: str, target_dir:
         .detected {{ font-family: monospace; font-size: 11px; color: var(--muted); }}
         .tag {{ background: #1F2937; color: #E5E7EB; padding: 3px 8px; border-radius: 4px; font-size: 11px; font-family: monospace; }}
         .badge {{ padding: 4px 10px; border-radius: 999px; font-size: 11px; font-weight: 700; font-family: monospace; display: inline-block; }}
-        .compliance-box {{ display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-bottom: 28px; }}
+        .compliance-box {{ display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px; margin-bottom: 28px; }}
         .cta-box {{ margin-top: 32px; background: linear-gradient(135deg, #064E3B 0%, #0F172A 100%); border: 1px solid #10B98150; border-radius: 12px; padding: 20px 24px; display: flex; justify-content: space-between; align-items: center; }}
         .footer {{ margin-top: 32px; text-align: center; font-size: 12px; color: var(--muted); border-top: 1px solid var(--border); padding-top: 16px; font-family: monospace; }}
         @media print {{
@@ -1456,7 +1915,7 @@ def generate_executive_html_report(findings: list, output_path: str, target_dir:
             <div>
                 <div class="brand">⚡ shorless<span>.io</span> — Rapport d'Audit Exécutif PQC &amp; CBOM</div>
                 <div style="font-size:12px;color:var(--muted);margin-top:4px;font-family:monospace;">
-                    Périmètre audité : {target_dir} • Généré le {now_str} • Standard OWASP CycloneDX 1.6
+                    Périmètre audité : {target_dir} • Profil : {get_profile_label()} • Généré le {now_str} • Standard OWASP CycloneDX 1.6
                 </div>
             </div>
             <button class="btn-print" onclick="window.print()">🖨️ Imprimer / Exporter en PDF</button>
@@ -1481,7 +1940,7 @@ def generate_executive_html_report(findings: list, output_path: str, target_dir:
             <div class="card">
                 <div class="card-title">Risques Moyens (Non-Hybridé)</div>
                 <div class="score-val" style="color:#3B82F6;">{med_count}</div>
-                <div style="font-size:12px;color:var(--muted);margin-top:4px;">Absence de KEM X25519MLKEM768</div>
+                <div style="font-size:12px;color:var(--muted);margin-top:4px;">Absence de KEM {target_kem_hybrid()}</div>
             </div>
         </div>
 
@@ -1490,14 +1949,21 @@ def generate_executive_html_report(findings: list, output_path: str, target_dir:
             <div class="card">
                 <div class="card-title">NIST FIPS 203 (ML-KEM) &amp; FIPS 204</div>
                 <div style="font-weight:700;color:{badge_color};margin-bottom:6px;">{status_text}</div>
-                <p style="font-size:12px;color:var(--muted);">Vérifie l'encapsulation de clés post-quantique hybride et le remplacement des primitives RSA/ECDSA vulnérables à l'algorithme de Shor.</p>
+                <p style="font-size:12px;color:var(--muted);">Vérifie l'encapsulation de clés post-quantique hybride ({target_kem_algo()}) et le remplacement des primitives RSA/ECDSA/Ed25519 vulnérables à l'algorithme de Shor.</p>
+            </div>
+            <div class="card">
+                <div class="card-title">NSA CNSA 2.0 &amp; Avis PP-26-4956</div>
+                <div style="font-weight:700;color:{'#10B981' if crit_count == 0 else '#EF4444'};margin-bottom:6px;">
+                    {'AUCUNE COURBE 256 BITS DÉTECTÉE' if crit_count == 0 else 'COURBES 256 BITS / ASYMÉTRIQUE À MIGRER'}
+                </div>
+                <p style="font-size:12px;color:var(--muted);">Recense et écarte les courbes 256 bits fragilisées (P-256, Ed25519, X25519) au profit de P-384 / RSA-3072+ en transition et SecP384r1MLKEM1024 / ML-DSA-87 / SHA-384 en cible CNSA 2.0.</p>
             </div>
             <div class="card">
                 <div class="card-title">Recommandations ANSSI (Hybridation)</div>
                 <div style="font-weight:700;color:{'#10B981' if crit_count == 0 else '#EF4444'};margin-bottom:6px;">
                     {'PRÉREQUIS TLS 1.3 VALIDÉ' if crit_count == 0 else 'ACTION REQUISE SUR TLS / ASYMÉTRIQUE'}
                 </div>
-                <p style="font-size:12px;color:var(--muted);">L'ANSSI recommande l'hybridation systématique associant un algorithme classique (X25519) à un KEM post-quantique (ML-KEM-768) dès 2026.</p>
+                <p style="font-size:12px;color:var(--muted);">L'ANSSI recommande l'hybridation systématique associant un algorithme classique à un KEM post-quantique ({target_kem_hybrid()}) avec fallback P-384 dès 2026.</p>
             </div>
             <div class="card">
                 <div class="card-title">Directives UE NIS 2 &amp; DORA (Art. 21)</div>
@@ -1546,10 +2012,19 @@ def generate_executive_html_report(findings: list, output_path: str, target_dir:
 
 def apply_auto_remediation(target_path: Path, dry_run: bool = False) -> list:
     """
-    Corrige automatiquement les configurations IaC, le code Backend et les manifestes SCA (requirements.txt)
-    pour activer TLS 1.3, X25519MLKEM768 et les versions de bibliothèques compatibles PQC.
+    Corrige automatiquement les configurations IaC, le code Backend et les manifestes SCA
+    selon le profil actif (ANSSI/NIST par défaut ou NSA CNSA 2.0 via --profile cnsa2) :
+    - Active TLS 1.3 et le groupe hybride cible (X25519MLKEM768 ou SecP384r1MLKEM1024).
+    - Ne rétrograde jamais P-384 vers X25519 (fallback classique secp384r1 / CurveP384).
+    - Durcit les courbes 256 bits (P-256) vers P-384 et le hachage vers SHA-384 (CNSA 2.0) ou SHA-256 (ANSSI).
     """
     patched_files = []
+    nginx_curve_target = target_nginx_curves()
+    kem_hybrid = target_kem_hybrid()
+    kem_algo = target_kem_algo()
+    dsa_algo = target_dsa_algo()
+    ssh_kex = target_ssh_kex()
+    cnsa_mode = is_cnsa2()
 
     # 1. Auto-remédiation Nginx (*.conf)
     for conf_file in target_path.rglob("*.conf"):
@@ -1560,21 +2035,29 @@ def apply_auto_remediation(target_path: Path, dry_run: bool = False) -> list:
             "ssl_protocols TLSv1.3;",
             updated
         )
-        if "ssl_ecdh_curve" in updated and "MLKEM" not in updated.upper():
+        needs_curve_patch = (
+            ("ssl_ecdh_curve" in updated)
+            and (
+                (cnsa_mode and "MLKEM1024" not in updated.upper())
+                or (not cnsa_mode and "MLKEM" not in updated.upper())
+                or bool(re.search(r"ssl_ecdh_curve\s+[^;]*(?:prime256v1|secp256r1|P-256|:X25519\b|\sX25519[:;])", updated, flags=re.IGNORECASE))
+            )
+        )
+        if needs_curve_patch:
             updated = re.sub(
                 r"ssl_ecdh_curve\s+[^;]+;",
-                "ssl_ecdh_curve X25519MLKEM768:X25519:secp384r1;",
+                f"ssl_ecdh_curve {nginx_curve_target};",
                 updated
             )
         elif "ssl_protocols" in updated and "ssl_ecdh_curve" not in updated:
             updated = updated.replace(
                 "ssl_protocols TLSv1.3;",
-                "ssl_protocols TLSv1.3;\n    ssl_ecdh_curve X25519MLKEM768:X25519:secp384r1;"
+                f"ssl_protocols TLSv1.3;\n    ssl_ecdh_curve {nginx_curve_target};"
             )
         if updated != orig:
             if not dry_run:
                 conf_file.write_text(updated, encoding="utf-8")
-            patched_files.append((str(conf_file), "Nginx : TLSv1.3 + Courbe hybride X25519MLKEM768"))
+            patched_files.append((str(conf_file), f"Nginx : TLSv1.3 + Courbe hybride {nginx_curve_target} (fallback P-384)"))
 
     # 2. Auto-remédiation Dockerfile
     for item in target_path.rglob("*"):
@@ -1594,14 +2077,19 @@ def apply_auto_remediation(target_path: Path, dry_run: bool = False) -> list:
                     item.write_text(updated, encoding="utf-8")
                 patched_files.append((str(item), "Dockerfile : Migration OS & OpenSSL 3.x compatible PQC"))
 
-    # 3. Auto-remédiation YAML (Traefik & Kubernetes Ingress)
+    # 3. Auto-remédiation YAML (Traefik, Kubernetes Ingress, Envoy & Istio)
     for yaml_file in list(target_path.rglob("*.yml")) + list(target_path.rglob("*.yaml")):
         if ".github" in yaml_file.parts or yaml_file.name == "action.yml":
             continue
         orig = yaml_file.read_text(encoding="utf-8", errors="ignore")
         updated = orig
         updated = re.sub(r"minVersion:\s*VersionTLS1[012]", "minVersion: VersionTLS13", updated)
-        updated = re.sub(r"-\s*CurveP384", "- X25519MLKEM768\n        - X25519", updated)
+        if cnsa_mode:
+            updated = re.sub(r"(?m)^(\s*)-\s*(?:CurveP384|CurveP256|X25519MLKEM768|X25519)\s*$", rf"\1- {kem_hybrid}\n\1- CurveP384", updated)
+        else:
+            if kem_hybrid not in updated:
+                updated = re.sub(r"(?m)^(\s*)-\s*(?:CurveP384|CurveP256)\s*$", rf"\1- {kem_hybrid}\n\1- CurveP384", updated)
+            updated = re.sub(r"(?m)^(\s*)-\s*X25519\s*$", r"\1- CurveP384", updated)
         updated = re.sub(
             r'(nginx\.ingress\.kubernetes\.io/ssl-protocols:\s*)"[^"]*TLSv1\.[012][^"]*"',
             r'\1"TLSv1.3"',
@@ -1612,7 +2100,7 @@ def apply_auto_remediation(target_path: Path, dry_run: bool = False) -> list:
         if updated != orig:
             if not dry_run:
                 yaml_file.write_text(updated, encoding="utf-8")
-            patched_files.append((str(yaml_file), "YAML IaC (Traefik/K8s) : Activation TLS 1.3 & X25519MLKEM768"))
+            patched_files.append((str(yaml_file), f"YAML IaC (Traefik/K8s/Envoy) : Activation TLS 1.3 & {kem_hybrid} (fallback CurveP384)"))
 
     # 4. Auto-remédiation Terraform (*.tf)
     for tf_file in target_path.rglob("*.tf"):
@@ -1622,10 +2110,11 @@ def apply_auto_remediation(target_path: Path, dry_run: bool = False) -> list:
             'ssl_policy = "ELBSecurityPolicy-TLS13-1-2-2021-06"',
             orig
         )
+        updated = re.sub(r'ecdsa_curve\s*=\s*"P256"', 'ecdsa_curve = "P384"', updated)
         if updated != orig:
             if not dry_run:
                 tf_file.write_text(updated, encoding="utf-8")
-            patched_files.append((str(tf_file), "Terraform : Politique Load Balancer migrée vers TLS 1.3"))
+            patched_files.append((str(tf_file), "Terraform : Politique Load Balancer TLS 1.3 & Durcissement P-384"))
 
     # 5. Auto-remédiation SCA Multi-Langages (requirements.txt, go.mod, pom.xml, *.csproj)
     for req_file in target_path.rglob("requirements.txt"):
@@ -1664,86 +2153,115 @@ def apply_auto_remediation(target_path: Path, dry_run: bool = False) -> list:
             patched_files.append((str(csproj_file), "SCA C# (.csproj) : Migration vers BouncyCastle.Cryptography PQC"))
 
     # 6. Auto-remédiation Code Source Multi-Langages (.py, .java, .go, .js, .ts, .cs)
+    py_hash_target = "hashes.SHA384()" if cnsa_mode else "hashes.SHA256()"
+    java_hash_target = 'MessageDigest.getInstance("SHA-384")' if cnsa_mode else 'MessageDigest.getInstance("SHA-256")'
+    go_hash_target = "sha512.New384()" if cnsa_mode else "sha256.New()"
+    js_hash_target = "createHash('sha384')" if cnsa_mode else "createHash('sha256')"
+    cs_hash_target = "SHA384.Create()" if cnsa_mode else "SHA256.Create()"
+    hash_label = "SHA-384 (CNSA 2.0)" if cnsa_mode else "SHA-256"
+
     for py_file in target_path.rglob("*.py"):
         if py_file.name in ("shorless_scanner.py", "pqc_scanner.py", "release_shorless.py", "cron_generate_article.py"):
             continue
         orig = py_file.read_text(encoding="utf-8", errors="ignore")
         updated = orig
-        updated = re.sub(r"\bhashes\.SHA1\(\)", "hashes.SHA256()", updated)
-        updated = re.sub(r"\bhashes\.MD5\(\)", "hashes.SHA256()", updated)
-        updated = re.sub(r"\bec\.SECP256R1\(\)", "ec.SECP384R1()  # [Shorless Auto-Fix: Courbe durcie en attente d'hybridation ML-KEM]", updated)
+        updated = re.sub(r"\bhashes\.SHA1\(\)", py_hash_target, updated)
+        updated = re.sub(r"\bhashes\.MD5\(\)", py_hash_target, updated)
+        if cnsa_mode:
+            updated = re.sub(r"\bhashes\.SHA256\(\)", "hashes.SHA384()", updated)
+        updated = re.sub(r"\bec\.SECP256R1\(\)", f"ec.SECP384R1()  # [Shorless Auto-Fix: Courbe durcie P-384 en attente de {kem_algo}]", updated)
         if "rsa.generate_private_key" in updated and "# [SHORLESS-PQC]" not in updated:
             updated = updated.replace(
                 "rsa.generate_private_key(",
-                "# [SHORLESS-PQC] TODO: Migrer vers oqs.KeyEncapsulation('ML-KEM-768')\nprivate_key = rsa.generate_private_key("
+                f"# [SHORLESS-PQC] TODO: Migrer vers oqs.KeyEncapsulation('{kem_algo}') / {dsa_algo}\nprivate_key = rsa.generate_private_key("
             ).replace("private_key = # [SHORLESS-PQC]", "# [SHORLESS-PQC]")
         if updated != orig:
             if not dry_run:
                 py_file.write_text(updated, encoding="utf-8")
-            patched_files.append((str(py_file), "Python : Durcissement cryptographique (SHA-256 / P-384) & Annotation ML-KEM"))
+            patched_files.append((str(py_file), f"Python : Durcissement cryptographique ({hash_label} / P-384) & Annotation {kem_algo}"))
 
     for java_file in target_path.rglob("*.java"):
         orig = java_file.read_text(encoding="utf-8", errors="ignore")
         updated = orig
-        updated = re.sub(r'MessageDigest\.getInstance\(\s*"(SHA-1|SHA1|MD5)"\s*\)', 'MessageDigest.getInstance("SHA-256")', updated)
+        updated = re.sub(r'MessageDigest\.getInstance\(\s*"(SHA-1|SHA1|MD5)"\s*\)', java_hash_target, updated)
+        if cnsa_mode:
+            updated = re.sub(r'MessageDigest\.getInstance\(\s*"SHA-256"\s*\)', 'MessageDigest.getInstance("SHA-384")', updated)
+        updated = re.sub(r'ECGenParameterSpec\(\s*"(secp256r1|prime256v1|P-256)"\s*\)', 'ECGenParameterSpec("secp384r1")', updated)
         if 'KeyPairGenerator.getInstance("RSA")' in updated and "/* [SHORLESS-PQC] */" not in updated:
             updated = updated.replace(
                 'KeyPairGenerator.getInstance("RSA")',
-                'KeyPairGenerator.getInstance("RSA") /* [SHORLESS-PQC] Migrer vers BouncyCastle ML-KEM-768 / ML-DSA */'
+                f'KeyPairGenerator.getInstance("RSA") /* [SHORLESS-PQC] Migrer vers BouncyCastle {kem_algo} / {dsa_algo} */'
             )
         if updated != orig:
             if not dry_run:
                 java_file.write_text(updated, encoding="utf-8")
-            patched_files.append((str(java_file), "Java (JCA) : Migration SHA-256 & Annotation BouncyCastle PQC"))
+            patched_files.append((str(java_file), f"Java (JCA) : Migration {hash_label}, P-384 & Annotation BouncyCastle {kem_algo}"))
 
     for go_file in target_path.rglob("*.go"):
         orig = go_file.read_text(encoding="utf-8", errors="ignore")
         updated = orig
-        updated = updated.replace("sha1.New()", "sha256.New()").replace("md5.New()", "sha256.New()")
-        if "rsa.GenerateKey(" in updated and "/* [SHORLESS-PQC] */" not in updated:
+        updated = updated.replace("sha1.New()", go_hash_target).replace("md5.New()", go_hash_target)
+        updated = updated.replace("elliptic.P256()", "elliptic.P384()")
+        if "rsa.GenerateKey(" in updated and "/* [SHORLESS-PQC]" not in updated:
             updated = updated.replace(
                 "rsa.GenerateKey(",
-                "/* [SHORLESS-PQC: Migrer vers crypto/mlkem (Go 1.24+)] */ rsa.GenerateKey("
+                f"/* [SHORLESS-PQC: Migrer vers crypto/mlkem ({kem_algo} / {dsa_algo})] */ rsa.GenerateKey("
             )
         if updated != orig:
             if not dry_run:
                 go_file.write_text(updated, encoding="utf-8")
-            patched_files.append((str(go_file), "Go (Stdlib) : Remplacement SHA-256 & Annotation crypto/mlkem"))
+            patched_files.append((str(go_file), f"Go (Stdlib) : Remplacement {hash_label}, P-384 & Annotation {kem_algo}"))
 
     for js_file in list(target_path.rglob("*.js")) + list(target_path.rglob("*.ts")):
         if "node_modules" in js_file.parts or "dist" in js_file.parts:
             continue
         orig = js_file.read_text(encoding="utf-8", errors="ignore")
         updated = orig
-        updated = re.sub(r"createHash\(\s*['\"](md5|sha1)['\"]\s*\)", "createHash('sha256')", updated)
-        updated = re.sub(r"namedCurve:\s*['\"]prime256v1['\"]", "namedCurve: 'secp384r1' /* [SHORLESS-PQC: Hybrider avec ML-KEM] */", updated)
+        updated = re.sub(r"createHash\(\s*['\"](md5|sha1)['\"]\s*\)", js_hash_target, updated)
+        if cnsa_mode:
+            updated = re.sub(r"createHash\(\s*['\"]sha256['\"]\s*\)", "createHash('sha384')", updated)
+        updated = re.sub(r"namedCurve:\s*['\"](prime256v1|P-256|secp256r1)['\"]", f"namedCurve: 'secp384r1' /* [SHORLESS-PQC: Hybrider avec {kem_algo}] */", updated)
         if "generateKeyPairSync('rsa'" in updated and "/* [SHORLESS-PQC] */" not in updated:
             updated = updated.replace(
                 "generateKeyPairSync('rsa'",
-                "/* [SHORLESS-PQC] */ generateKeyPairSync('rsa'"
+                f"/* [SHORLESS-PQC: {kem_algo} / {dsa_algo}] */ generateKeyPairSync('rsa'"
             )
         if updated != orig:
             if not dry_run:
                 js_file.write_text(updated, encoding="utf-8")
-            patched_files.append((str(js_file), f"Node.js / TS ({js_file.suffix}) : Migration SHA-256, secp384r1 & Annotation PQC"))
+            patched_files.append((str(js_file), f"Node.js / TS ({js_file.suffix}) : Migration {hash_label}, secp384r1 & Annotation {kem_algo}"))
 
     for cs_file in target_path.rglob("*.cs"):
         orig = cs_file.read_text(encoding="utf-8", errors="ignore")
         updated = orig
-        updated = re.sub(r"\b(SHA1|MD5)\.Create\(\)", "SHA256.Create()", updated)
-        updated = re.sub(r"\bRSA\.Create\(\s*2048\s*\)", "RSA.Create(4096) /* [SHORLESS-PQC: Migrer vers MLKem (.NET 9+)] */", updated)
+        updated = re.sub(r"\b(SHA1|MD5)\.Create\(\)", cs_hash_target, updated)
+        if cnsa_mode:
+            updated = re.sub(r"\bSHA256\.Create\(\)", "SHA384.Create()", updated)
+        updated = updated.replace("ECCurve.NamedCurves.nistP256", "ECCurve.NamedCurves.nistP384")
+        updated = re.sub(r"\bRSA\.Create\(\s*2048\s*\)", f"RSA.Create(4096) /* [SHORLESS-PQC: Migrer vers {kem_algo} / {dsa_algo} (.NET 9+)] */", updated)
         if updated != orig:
             if not dry_run:
                 cs_file.write_text(updated, encoding="utf-8")
-            patched_files.append((str(cs_file), "C# (.NET) : Migration SHA256.Create(), durcissement RSA-4096 & Annotation MLKem"))
+            patched_files.append((str(cs_file), f"C# (.NET) : Migration {hash_label}, P-384 / RSA-4096 & Annotation {kem_algo}"))
 
     for ssh_file in list(target_path.rglob("sshd_config")) + list(target_path.rglob("ssh_config")):
         orig = ssh_file.read_text(encoding="utf-8", errors="ignore")
-        if "mlkem768x25519" not in orig.lower() and "sntrup761x25519" not in orig.lower():
-            updated = orig.rstrip() + "\n# [Shorless PQC Auto-Fix] Hybrid Post-Quantum SSH Key Exchange\nKexAlgorithms mlkem768x25519-sha256,sntrup761x25519-sha512@openssh.com,curve25519-sha256\n"
+        updated = orig
+        if cnsa_mode:
+            if "mlkem1024nistp384" not in updated.lower():
+                if re.search(r"(?m)^KexAlgorithms\s+", updated):
+                    updated = re.sub(r"(?m)^KexAlgorithms\s+.*$", f"KexAlgorithms {ssh_kex}", updated)
+                else:
+                    updated = updated.rstrip() + f"\n# [Shorless PQC Auto-Fix — NSA CNSA 2.0] Post-Quantum SSH Key Exchange (Zero Curve25519)\nKexAlgorithms {ssh_kex}\n"
+        else:
+            if "mlkem768x25519" not in updated.lower() and "sntrup761x25519" not in updated.lower():
+                updated = updated.rstrip() + f"\n# [Shorless PQC Auto-Fix] Hybrid Post-Quantum SSH Key Exchange (P-384 fallback)\nKexAlgorithms {ssh_kex}\n"
+            elif "curve25519-sha256" in updated.lower():
+                updated = re.sub(r",curve25519-sha256\b", ",ecdh-sha2-nistp384", updated, flags=re.IGNORECASE)
+        if updated != orig:
             if not dry_run:
                 ssh_file.write_text(updated, encoding="utf-8")
-            patched_files.append((str(ssh_file), "OpenSSH : Activation KexAlgorithms hybride mlkem768x25519-sha256"))
+            patched_files.append((str(ssh_file), f"OpenSSH : Activation KexAlgorithms {ssh_kex}"))
 
     return patched_files
 
@@ -1797,6 +2315,7 @@ def verify_saas_api_key(api_key: str, findings_count: int, critical_count: int, 
         "auto_pr": auto_pr,
         "version": SCANNER_VERSION,
         "lang": CLI_LANG,
+        "profile": "cnsa2" if is_cnsa2() else "anssi",
         "findings": compact_findings
     }).encode("utf-8")
 
@@ -1833,11 +2352,12 @@ def create_automated_pull_request(patched_files: list, findings: list, base_bran
     pr_body = (
         "## ⚡ Remédiation Automatique Post-Quantique (Shorless SaaS)\n\n"
         "Cette Pull Request a été générée automatiquement par **Shorless PQC Scanner** (`--fix --auto-pr`) "
-        "pour mettre en conformité votre code, vos dépendances SCA et vos configurations d'infrastructure avec les recommandations **ANSSI** "
-        "et **NIST FIPS 203 (`X25519MLKEM768`)**.\n\n"
+        f"pour mettre en conformité votre code, vos dépendances SCA et vos configurations d'infrastructure avec le profil **{get_profile_label()}** "
+        f"(**`{target_kem_hybrid()}`** / **`{target_dsa_algo()}`**, fallback classique **P-384** sans courbe 256 bits).\n\n"
         f"### 🛠️ Fichiers corrigés ({len(patched_files)})\n"
         f"{patched_bullets}\n\n"
         f"### 📊 Résumé de l'audit CBOM CycloneDX 1.6\n"
+        f"- **Profil normatif :** {get_profile_label()}\n"
         f"- **Alertes totales détectées avant patch :** {len(findings)}\n"
         "- **Standard d'inventaire :** OWASP CycloneDX 1.6 & OASIS SARIF 2.1.0\n"
     )
@@ -2006,14 +2526,21 @@ def scan(
         envvar="SHORLESS_LANG",
         help="Langue d'affichage du terminal et des rapports : 'fr' ou 'en' / Output language: 'fr' or 'en'."
     ),
+    profile: str = typer.Option(
+        "anssi",
+        "--profile", "-p",
+        envvar="SHORLESS_PROFILE",
+        help="Profil normatif PQC : 'anssi' (ANSSI / NIST FIPS 203-204, défaut) ou 'cnsa2' (NSA CNSA 2.0 / PP-26-4956 : ML-KEM-1024, ML-DSA-87, P-384, SHA-384)."
+    ),
     fail_on_critical: bool = typer.Option(False, "--ci", help="Renvoie un code d'erreur (1) pour bloquer la CI/CD / Exit code 1 on critical findings")
 ):
-    """Lance un audit Post-Quantique complet (Code 6 langages, 5 IaC, SCA dépendances, Certificats X.509 & TLS Live)."""
-    global CLI_LANG
+    """Lance un audit Post-Quantique complet (Code 6 langages, 5 IaC, SCA dépendances, Certificats X.509, Profils ANSSI / NSA CNSA 2.0 & TLS Live)."""
+    global CLI_LANG, CLI_PROFILE
     CLI_LANG = "en" if str(lang).lower().startswith("en") else "fr"
+    CLI_PROFILE = str(profile or "anssi").strip().lower()
     banner_txt = tr_cli(
-        f"⚡ Shorless PQC-Scanner v{SCANNER_VERSION} — Audit DevSecOps Post-Quantique, SCA & SARIF",
-        f"⚡ Shorless PQC-Scanner v{SCANNER_VERSION} — Post-Quantum DevSecOps, SCA & SARIF Scanner"
+        f"⚡ Shorless PQC-Scanner v{SCANNER_VERSION} — Audit DevSecOps Post-Quantique [{get_profile_label()}]",
+        f"⚡ Shorless PQC-Scanner v{SCANNER_VERSION} — Post-Quantum DevSecOps Scanner [{get_profile_label()}]"
     )
     console.print(Panel.fit(f"[bold cyan]{banner_txt}[/bold cyan]"))
 

@@ -1,8 +1,14 @@
 # Changelog — Shorless PQC & CBOM Scanner
 
-## [v1.0.2] — 2026-11-04 : Formulaire Contact (contact@shorless.io), Tchat Bot IA Gemini Flash 3.8 & Décrochage Conseiller Humain
+## [v1.1.0] — 2026-12-31 : Alignement NSA CNSA 2.0 & Avis PP-26-4956 (--profile cnsa2), Détection Complète Ed25519/X25519/P-256 & Durcissement Auto-Fix P-384
+- Ajout du profil normatif CLI `--profile cnsa2` (`-p cnsa2`, variable `SHORLESS_PROFILE=cnsa2` et input `profile` dans `action.yml`) aligné sur la suite NSA CNSA 2.0 et l'avis PP-26-4956 : cible `SecP384r1MLKEM1024` (ML-KEM-1024), `ML-DSA-87`, `SHA-384` et rejet des courbes 256 bits.
+- Détection complète des courbes 256 bits fragilisées (`P-256`, `Ed25519 / EdDSA`, `X25519`) sur tous les langages Backend (Python AST, Java, Go, Node.js/TS, C# .NET), jetons JWT (`EdDSA`/`ES256`), dépendances SCA (`pynacl`, `tweetnacl`, `@noble/ed25519`, `ed25519-dalek`), Dockerfiles et clés publiques SSH (`ssh-ed25519`, `ecdsa-sha2-nistp256`).
+- Inspection approfondie des certificats X.509 statiques et TLS live (`--check-tls`) : extraction de la courbe elliptique et élévation en risque `CRITIQUE` pour les certificats `P-256` et `Ed25519` (fin de confiance CA P-256 Chrome mars 2027) ainsi qu'alerte sur RSA < 3072 bits.
+- Durcissement du moteur `--fix` : Traefik, Nginx et OpenSSH ne rétrogradent plus `P-384` vers `X25519` / `curve25519-sha256` (fallback classique `secp384r1` / `CurveP384` / `ecdh-sha2-nistp384`) et le simulateur `--simulate-mtu` intègre désormais le scénario 5 NSA CNSA 2.0 (`SecP384r1MLKEM1024` + `ML-DSA-87`).
+
+## [v1.0.2] — 2026-11-10 : Formulaire Contact (contact@shorless.io), Assistant IA & Décrochage Conseiller Humain
 - Ajout du formulaire de contact commercial et support technique (api_contact.php) envoyant directement les demandes à contact@shorless.io avec accusé de réception client et journalisation Zero-PII.
-- Intégration du Tchat Bot IA propulsé par Gemini Flash 3.8 (api_chatbot.php + shorless-assistant-widget.js) entraîné sur l'ensemble des fonctionnalités Shorless.
+- Intégration de l'Assistant IA & Support (api_chatbot.php + shorless-assistant-widget.js) entraîné sur l'ensemble des fonctionnalités Shorless.
 - Ajout du mode décrochage en 1 clic vers un conseiller humain dans le tchat avec transfert instantané de l'historique de conversation à contact@shorless.io.
 - Compatibilité Python 3.14 (installation automatique de setuptools/wheel et gestion tolérante de twine upload --skip-existing).
 

@@ -1,15 +1,25 @@
 {
   "bomFormat": "CycloneDX",
   "specVersion": "1.6",
-  "serialNumber": "urn:uuid:6778b7dd-e777-4963-ba22-e94074fbe644",
+  "serialNumber": "urn:uuid:b486bb8e-5be3-43a2-a376-633559559a6e",
   "version": 1,
   "metadata": {
-    "timestamp": "2026-11-04T12:46:21.463232+00:00",
+    "timestamp": "2026-12-31T13:09:33.283265+00:00",
     "tools": [
       {
         "vendor": "Shorless",
         "name": "shorless-scanner",
-        "version": "1.0.2"
+        "version": "1.1.0"
+      }
+    ],
+    "properties": [
+      {
+        "name": "shorless:profile",
+        "value": "anssi"
+      },
+      {
+        "name": "shorless:standard",
+        "value": "ANSSI / NIST FIPS 203-204"
       }
     ]
   },
@@ -29,13 +39,13 @@
       "cryptoProperties": {
         "assetType": "algorithm",
         "quantumSafe": "false",
-        "remediation": "Migrer vers une approche hybride (ex: X25519 + ML-KEM-768) ou signatures ML-DSA."
+        "remediation": "Migrer vers une approche hybride (X25519MLKEM768 / ML-KEM-768) ou signatures ML-DSA-65."
       }
     },
     {
       "type": "cryptographic-asset",
       "bom-ref": "crypto-asset-1",
-      "name": "ECDSA / ECDH (P-256)",
+      "name": "ECDSA / ECDH (P-256 — Courbe 256 bits exclue NSA PP-26-4956)",
       "evidence": {
         "occurrences": [
           {
@@ -47,7 +57,7 @@
       "cryptoProperties": {
         "assetType": "algorithm",
         "quantumSafe": "false",
-        "remediation": "Utiliser liboqs / OpenSSL 3.2+ avec un provider OQS pour hybrider la courbe."
+        "remediation": "Durcir immédiatement vers P-384 (SECP384R1) en transition puis hybrider avec ML-KEM / ML-DSA."
       }
     },
     {
@@ -65,7 +75,7 @@
       "cryptoProperties": {
         "assetType": "algorithm",
         "quantumSafe": "false",
-        "remediation": "Utiliser BouncyCastle PQC (bcprov-jdk18on 1.78+) avec ML-KEM (Kyber) ou ML-DSA (Dilithium)."
+        "remediation": "Utiliser BouncyCastle PQC (bcprov-jdk18on 1.78+) avec ML-KEM-768 ou ML-DSA-65 (P-384 / RSA-3072+ uniquement en transition)."
       }
     },
     {
@@ -83,7 +93,7 @@
       "cryptoProperties": {
         "assetType": "algorithm",
         "quantumSafe": "false",
-        "remediation": "Migrer vers crypto/mlkem (Go 1.24+) ou cloudflare/circl pour l'encapsulation hybride X25519MLKEM768."
+        "remediation": "Migrer vers crypto/mlkem (Go 1.24+) ou cloudflare/circl pour l'encapsulation hybride X25519MLKEM768 / ML-DSA-65."
       }
     },
     {
@@ -101,7 +111,7 @@
       "cryptoProperties": {
         "assetType": "algorithm",
         "quantumSafe": "false",
-        "remediation": "Migrer vers un binding liboqs / OpenSSL 3.2+ ou WebCrypto supportant ML-KEM (FIPS 203) et ML-DSA (FIPS 204)."
+        "remediation": "Migrer vers un binding liboqs / OpenSSL 3.2+ ou WebCrypto supportant ML-KEM-768 (FIPS 203) et ML-DSA-65 (FIPS 204)."
       }
     },
     {
@@ -119,13 +129,13 @@
       "cryptoProperties": {
         "assetType": "algorithm",
         "quantumSafe": "false",
-        "remediation": "Utiliser crypto.createHash('sha256') ou 'sha3-256'."
+        "remediation": "Utiliser crypto.createHash('sha256') ou 'sha512'."
       }
     },
     {
       "type": "cryptographic-asset",
       "bom-ref": "crypto-asset-6",
-      "name": "Node.js crypto RSA / ECDSA (Vulnérable à Shor)",
+      "name": "Node.js / TS Courbe 256 bits (P-256 / Ed25519 / X25519 — Exclue NSA PP-26-4956)",
       "evidence": {
         "occurrences": [
           {
@@ -137,7 +147,7 @@
       "cryptoProperties": {
         "assetType": "algorithm",
         "quantumSafe": "false",
-        "remediation": "Migrer vers un binding liboqs / OpenSSL 3.2+ ou WebCrypto supportant ML-KEM (FIPS 203) et ML-DSA (FIPS 204)."
+        "remediation": "Durcir immédiatement vers namedCurve: 'secp384r1' (P-384) en transition puis migrer vers ML-KEM-768 / ML-DSA-65 (FIPS 203/204)."
       }
     },
     {
@@ -155,7 +165,7 @@
       "cryptoProperties": {
         "assetType": "algorithm",
         "quantumSafe": "false",
-        "remediation": "Migrer vers System.Security.Cryptography.MLKem / MLDsa (.NET 9+) ou BouncyCastle.Cryptography PQC."
+        "remediation": "Migrer vers System.Security.Cryptography.MLKem / MLDsa (.NET 9+) avec ML-KEM-768 / ML-DSA-65 ou BouncyCastle.Cryptography PQC."
       }
     },
     {
@@ -173,7 +183,7 @@
       "cryptoProperties": {
         "assetType": "algorithm",
         "quantumSafe": "false",
-        "remediation": "Remplacer par SHA256.Create() ou SHA3_256.Create()."
+        "remediation": "Remplacer par SHA384.Create() (CNSA 2.0) ou SHA256.Create()."
       }
     },
     {
@@ -209,7 +219,7 @@
       "cryptoProperties": {
         "assetType": "algorithm",
         "quantumSafe": "false",
-        "remediation": "Ajouter 'ssl_ecdh_curve X25519MLKEM768:X25519;' (Supporté dès OpenSSL 3.2+ / Nginx récent)."
+        "remediation": "Ajouter 'ssl_ecdh_curve X25519MLKEM768:secp384r1;' (Supporté dès OpenSSL 3.2+ / Nginx récent)."
       }
     },
     {
@@ -299,7 +309,7 @@
       "cryptoProperties": {
         "assetType": "algorithm",
         "quantumSafe": "false",
-        "remediation": "Ne pas générer de clés asymétriques classiques dans le build Docker ; utiliser des certificats hybrides injectés au runtime."
+        "remediation": "Ne pas générer de clés asymétriques classiques (ni Ed25519/P-256) dans le build Docker ; injecter des certificats P-384 / hybrides (ML-DSA-65) au runtime."
       }
     },
     {
@@ -317,7 +327,7 @@
       "cryptoProperties": {
         "assetType": "algorithm",
         "quantumSafe": "false",
-        "remediation": "Inventorié dans le CBOM. Planifier la migration vers des certificats hybrides, ML-DSA (FIPS 204) ou Merkle Tree Certificates (MTC)."
+        "remediation": "Inventorié dans le CBOM (transition P-384/RSA-3072+ tolérée). Planifier la migration vers ML-DSA-65 (FIPS 204) ou Merkle Tree Certificates (MTC)."
       }
     },
     {
@@ -389,7 +399,7 @@
       "cryptoProperties": {
         "assetType": "algorithm",
         "quantumSafe": "false",
-        "remediation": "Configurer 'curvePreferences: [X25519MLKEM768, X25519]' dans tls.options (Traefik v3.1+)."
+        "remediation": "Configurer 'curvePreferences: [X25519MLKEM768, CurveP384]' dans tls.options (Traefik v3.1+)."
       }
     },
     {
@@ -425,7 +435,7 @@
       "cryptoProperties": {
         "assetType": "algorithm",
         "quantumSafe": "false",
-        "remediation": "Ajouter 'ecdh_curves: [X25519MLKEM768, X25519]' dans tls_params d'Envoy Proxy."
+        "remediation": "Ajouter 'ecdh_curves: [X25519MLKEM768, P-384]' dans tls_params d'Envoy Proxy."
       }
     },
     {
@@ -461,7 +471,7 @@
       "cryptoProperties": {
         "assetType": "algorithm",
         "quantumSafe": "false",
-        "remediation": "Ajouter l'annotation 'nginx.ingress.kubernetes.io/server-snippet: ssl_ecdh_curve X25519MLKEM768:X25519;'."
+        "remediation": "Ajouter l'annotation 'nginx.ingress.kubernetes.io/server-snippet: ssl_ecdh_curve X25519MLKEM768:secp384r1;'."
       }
     },
     {
@@ -479,7 +489,7 @@
       "cryptoProperties": {
         "assetType": "algorithm",
         "quantumSafe": "false",
-        "remediation": "Remplacer les clés statiques RSA/ECDSA par des mécanismes d'encapsulation hybrides (ML-KEM) ou signatures ML-DSA."
+        "remediation": "Écarter ED25519/P-256 (utiliser P-384 / RSA-3072+ en transition) et migrer vers ML-KEM-768 / ML-DSA-65."
       }
     },
     {

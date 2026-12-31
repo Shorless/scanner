@@ -1,13 +1,13 @@
 {
   "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
-  "version": "1.0.2",
+  "version": "2.1.0",
   "runs": [
     {
       "tool": {
         "driver": {
           "name": "Shorless PQC & CBOM Scanner",
           "informationUri": "https://shorless.io",
-          "version": "1.0.2",
+          "version": "1.1.0",
           "rules": [
             {
               "id": "SHORLESS-CODE-PYTHON-AST",
@@ -19,7 +19,7 @@
                 "text": "Détection d'algorithmes, de dépendances ou de configurations TLS vulnérables à l'algorithme de Shor ou Grover."
               },
               "help": {
-                "text": "Migrer vers une approche hybride (ex: X25519 + ML-KEM-768) ou signatures ML-DSA."
+                "text": "Migrer vers une approche hybride (X25519MLKEM768 / ML-KEM-768) ou signatures ML-DSA-65."
               },
               "properties": {
                 "tags": [
@@ -27,7 +27,9 @@
                   "post-quantum",
                   "cryptography",
                   "cbom",
-                  "nis2"
+                  "nis2",
+                  "cnsa-2.0",
+                  "nsa-pp-26-4956"
                 ]
               }
             },
@@ -41,7 +43,7 @@
                 "text": "Détection d'algorithmes, de dépendances ou de configurations TLS vulnérables à l'algorithme de Shor ou Grover."
               },
               "help": {
-                "text": "Utiliser BouncyCastle PQC (bcprov-jdk18on 1.78+) avec ML-KEM (Kyber) ou ML-DSA (Dilithium)."
+                "text": "Utiliser BouncyCastle PQC (bcprov-jdk18on 1.78+) avec ML-KEM-768 ou ML-DSA-65 (P-384 / RSA-3072+ uniquement en transition)."
               },
               "properties": {
                 "tags": [
@@ -49,7 +51,9 @@
                   "post-quantum",
                   "cryptography",
                   "cbom",
-                  "nis2"
+                  "nis2",
+                  "cnsa-2.0",
+                  "nsa-pp-26-4956"
                 ]
               }
             },
@@ -63,7 +67,7 @@
                 "text": "Détection d'algorithmes, de dépendances ou de configurations TLS vulnérables à l'algorithme de Shor ou Grover."
               },
               "help": {
-                "text": "Migrer vers crypto/mlkem (Go 1.24+) ou cloudflare/circl pour l'encapsulation hybride X25519MLKEM768."
+                "text": "Migrer vers crypto/mlkem (Go 1.24+) ou cloudflare/circl pour l'encapsulation hybride X25519MLKEM768 / ML-DSA-65."
               },
               "properties": {
                 "tags": [
@@ -71,7 +75,9 @@
                   "post-quantum",
                   "cryptography",
                   "cbom",
-                  "nis2"
+                  "nis2",
+                  "cnsa-2.0",
+                  "nsa-pp-26-4956"
                 ]
               }
             },
@@ -85,7 +91,7 @@
                 "text": "Détection d'algorithmes, de dépendances ou de configurations TLS vulnérables à l'algorithme de Shor ou Grover."
               },
               "help": {
-                "text": "Migrer vers un binding liboqs / OpenSSL 3.2+ ou WebCrypto supportant ML-KEM (FIPS 203) et ML-DSA (FIPS 204)."
+                "text": "Migrer vers un binding liboqs / OpenSSL 3.2+ ou WebCrypto supportant ML-KEM-768 (FIPS 203) et ML-DSA-65 (FIPS 204)."
               },
               "properties": {
                 "tags": [
@@ -93,7 +99,9 @@
                   "post-quantum",
                   "cryptography",
                   "cbom",
-                  "nis2"
+                  "nis2",
+                  "cnsa-2.0",
+                  "nsa-pp-26-4956"
                 ]
               }
             },
@@ -107,7 +115,7 @@
                 "text": "Détection d'algorithmes, de dépendances ou de configurations TLS vulnérables à l'algorithme de Shor ou Grover."
               },
               "help": {
-                "text": "Migrer vers System.Security.Cryptography.MLKem / MLDsa (.NET 9+) ou BouncyCastle.Cryptography PQC."
+                "text": "Migrer vers System.Security.Cryptography.MLKem / MLDsa (.NET 9+) avec ML-KEM-768 / ML-DSA-65 ou BouncyCastle.Cryptography PQC."
               },
               "properties": {
                 "tags": [
@@ -115,7 +123,9 @@
                   "post-quantum",
                   "cryptography",
                   "cbom",
-                  "nis2"
+                  "nis2",
+                  "cnsa-2.0",
+                  "nsa-pp-26-4956"
                 ]
               }
             },
@@ -137,7 +147,9 @@
                   "post-quantum",
                   "cryptography",
                   "cbom",
-                  "nis2"
+                  "nis2",
+                  "cnsa-2.0",
+                  "nsa-pp-26-4956"
                 ]
               }
             },
@@ -159,7 +171,9 @@
                   "post-quantum",
                   "cryptography",
                   "cbom",
-                  "nis2"
+                  "nis2",
+                  "cnsa-2.0",
+                  "nsa-pp-26-4956"
                 ]
               }
             },
@@ -181,7 +195,9 @@
                   "post-quantum",
                   "cryptography",
                   "cbom",
-                  "nis2"
+                  "nis2",
+                  "cnsa-2.0",
+                  "nsa-pp-26-4956"
                 ]
               }
             },
@@ -203,7 +219,9 @@
                   "post-quantum",
                   "cryptography",
                   "cbom",
-                  "nis2"
+                  "nis2",
+                  "cnsa-2.0",
+                  "nsa-pp-26-4956"
                 ]
               }
             },
@@ -217,7 +235,7 @@
                 "text": "Détection d'algorithmes, de dépendances ou de configurations TLS vulnérables à l'algorithme de Shor ou Grover."
               },
               "help": {
-                "text": "Inventorié dans le CBOM. Planifier la migration vers des certificats hybrides, ML-DSA (FIPS 204) ou Merkle Tree Certificates (MTC)."
+                "text": "Inventorié dans le CBOM (transition P-384/RSA-3072+ tolérée). Planifier la migration vers ML-DSA-65 (FIPS 204) ou Merkle Tree Certificates (MTC)."
               },
               "properties": {
                 "tags": [
@@ -225,7 +243,9 @@
                   "post-quantum",
                   "cryptography",
                   "cbom",
-                  "nis2"
+                  "nis2",
+                  "cnsa-2.0",
+                  "nsa-pp-26-4956"
                 ]
               }
             },
@@ -247,7 +267,9 @@
                   "post-quantum",
                   "cryptography",
                   "cbom",
-                  "nis2"
+                  "nis2",
+                  "cnsa-2.0",
+                  "nsa-pp-26-4956"
                 ]
               }
             },
@@ -269,7 +291,9 @@
                   "post-quantum",
                   "cryptography",
                   "cbom",
-                  "nis2"
+                  "nis2",
+                  "cnsa-2.0",
+                  "nsa-pp-26-4956"
                 ]
               }
             },
@@ -291,7 +315,9 @@
                   "post-quantum",
                   "cryptography",
                   "cbom",
-                  "nis2"
+                  "nis2",
+                  "cnsa-2.0",
+                  "nsa-pp-26-4956"
                 ]
               }
             },
@@ -313,7 +339,9 @@
                   "post-quantum",
                   "cryptography",
                   "cbom",
-                  "nis2"
+                  "nis2",
+                  "cnsa-2.0",
+                  "nsa-pp-26-4956"
                 ]
               }
             },
@@ -327,7 +355,7 @@
                 "text": "Détection d'algorithmes, de dépendances ou de configurations TLS vulnérables à l'algorithme de Shor ou Grover."
               },
               "help": {
-                "text": "Remplacer les clés statiques RSA/ECDSA par des mécanismes d'encapsulation hybrides (ML-KEM) ou signatures ML-DSA."
+                "text": "Écarter ED25519/P-256 (utiliser P-384 / RSA-3072+ en transition) et migrer vers ML-KEM-768 / ML-DSA-65."
               },
               "properties": {
                 "tags": [
@@ -335,7 +363,9 @@
                   "post-quantum",
                   "cryptography",
                   "cbom",
-                  "nis2"
+                  "nis2",
+                  "cnsa-2.0",
+                  "nsa-pp-26-4956"
                 ]
               }
             },
@@ -357,7 +387,9 @@
                   "post-quantum",
                   "cryptography",
                   "cbom",
-                  "nis2"
+                  "nis2",
+                  "cnsa-2.0",
+                  "nsa-pp-26-4956"
                 ]
               }
             }
@@ -369,7 +401,7 @@
           "ruleId": "SHORLESS-CODE-PYTHON-AST",
           "level": "error",
           "message": {
-            "text": "[CRITIQUE] RSA / ECC (Asymétrique) — Détecté : generate_private_key | Remédiation : Migrer vers une approche hybride (ex: X25519 + ML-KEM-768) ou signatures ML-DSA."
+            "text": "[CRITIQUE] RSA / ECC (Asymétrique) — Détecté : generate_private_key | Remédiation : Migrer vers une approche hybride (X25519MLKEM768 / ML-KEM-768) ou signatures ML-DSA-65."
           },
           "locations": [
             {
@@ -388,7 +420,7 @@
           "ruleId": "SHORLESS-CODE-PYTHON-AST",
           "level": "error",
           "message": {
-            "text": "[CRITIQUE] ECDSA / ECDH (P-256) — Détecté : SECP256R1 | Remédiation : Utiliser liboqs / OpenSSL 3.2+ avec un provider OQS pour hybrider la courbe."
+            "text": "[CRITIQUE] ECDSA / ECDH (P-256 — Courbe 256 bits exclue NSA PP-26-4956) — Détecté : SECP256R1 | Remédiation : Durcir immédiatement vers P-384 (SECP384R1) en transition puis hybrider avec ML-KEM / ML-DSA."
           },
           "locations": [
             {
@@ -407,7 +439,7 @@
           "ruleId": "SHORLESS-CODE-JAVA-JCA",
           "level": "error",
           "message": {
-            "text": "[CRITIQUE] Java KeyPairGenerator RSA/ECC (Vulnérable à Shor) — Détecté : KeyPairGenerator kpg = KeyPairGenerator.getInstance(\"RSA\"); | Remédiation : Utiliser BouncyCastle PQC (bcprov-jdk18on 1.78+) avec ML-KEM (Kyber) ou ML-DSA (Dilithium)."
+            "text": "[CRITIQUE] Java KeyPairGenerator RSA/ECC (Vulnérable à Shor) — Détecté : KeyPairGenerator kpg = KeyPairGenerator.getInstance(\"RSA\"); | Remédiation : Utiliser BouncyCastle PQC (bcprov-jdk18on 1.78+) avec ML-KEM-768 ou ML-DSA-65 (P-384 / RSA-3072+ uniquement en transition)."
           },
           "locations": [
             {
@@ -426,7 +458,7 @@
           "ruleId": "SHORLESS-CODE-GO-STDLIB",
           "level": "error",
           "message": {
-            "text": "[CRITIQUE] Go crypto/rsa ou crypto/ecdsa (Vulnérable à Shor) — Détecté : func gen() { _, _ = rsa.GenerateKey(rand.Reader, 2048) } | Remédiation : Migrer vers crypto/mlkem (Go 1.24+) ou cloudflare/circl pour l'encapsulation hybride X25519MLKEM768."
+            "text": "[CRITIQUE] Go crypto/rsa ou crypto/ecdsa (Vulnérable à Shor) — Détecté : func gen() { _, _ = rsa.GenerateKey(rand.Reader, 2048) } | Remédiation : Migrer vers crypto/mlkem (Go 1.24+) ou cloudflare/circl pour l'encapsulation hybride X25519MLKEM768 / ML-DSA-65."
           },
           "locations": [
             {
@@ -445,7 +477,7 @@
           "ruleId": "SHORLESS-CODE-NODE-JS-TS",
           "level": "error",
           "message": {
-            "text": "[CRITIQUE] Node.js crypto RSA / ECDSA (Vulnérable à Shor) — Détecté : const { privateKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 }); | Remédiation : Migrer vers un binding liboqs / OpenSSL 3.2+ ou WebCrypto supportant ML-KEM (FIPS 203) et ML-DSA (FIPS 204)."
+            "text": "[CRITIQUE] Node.js crypto RSA / ECDSA (Vulnérable à Shor) — Détecté : const { privateKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 }); | Remédiation : Migrer vers un binding liboqs / OpenSSL 3.2+ ou WebCrypto supportant ML-KEM-768 (FIPS 203) et ML-DSA-65 (FIPS 204)."
           },
           "locations": [
             {
@@ -464,7 +496,7 @@
           "ruleId": "SHORLESS-CODE-NODE-JS-TS",
           "level": "warning",
           "message": {
-            "text": "[ÉLEVÉ] Hachage Node.js SHA-1 / MD5 Obsolète — Détecté : const hash = crypto.createHash('md5').update('token').digest('hex'); | Remédiation : Utiliser crypto.createHash('sha256') ou 'sha3-256'."
+            "text": "[ÉLEVÉ] Hachage Node.js SHA-1 / MD5 Obsolète — Détecté : const hash = crypto.createHash('md5').update('token').digest('hex'); | Remédiation : Utiliser crypto.createHash('sha256') ou 'sha512'."
           },
           "locations": [
             {
@@ -483,7 +515,7 @@
           "ruleId": "SHORLESS-CODE-NODE-JS-TS",
           "level": "error",
           "message": {
-            "text": "[CRITIQUE] Node.js crypto RSA / ECDSA (Vulnérable à Shor) — Détecté : export const kp = crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1' }); | Remédiation : Migrer vers un binding liboqs / OpenSSL 3.2+ ou WebCrypto supportant ML-KEM (FIPS 203) et ML-DSA (FIPS 204)."
+            "text": "[CRITIQUE] Node.js / TS Courbe 256 bits (P-256 / Ed25519 / X25519 — Exclue NSA PP-26-4956) — Détecté : export const kp = crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1' }); | Remédiation : Durcir immédiatement vers namedCurve: 'secp384r1' (P-384) en transition puis migrer vers ML-KEM-768 / ML-DSA-65 (FIPS 203/204)."
           },
           "locations": [
             {
@@ -502,7 +534,7 @@
           "ruleId": "SHORLESS-CODE-C-NET",
           "level": "error",
           "message": {
-            "text": "[CRITIQUE] .NET RSA / ECDsa Asymétrique Classique (Vulnérable à Shor) — Détecté : using var rsa = RSA.Create(2048); | Remédiation : Migrer vers System.Security.Cryptography.MLKem / MLDsa (.NET 9+) ou BouncyCastle.Cryptography PQC."
+            "text": "[CRITIQUE] .NET RSA / ECDsa Asymétrique Classique (Vulnérable à Shor) — Détecté : using var rsa = RSA.Create(2048); | Remédiation : Migrer vers System.Security.Cryptography.MLKem / MLDsa (.NET 9+) avec ML-KEM-768 / ML-DSA-65 ou BouncyCastle.Cryptography PQC."
           },
           "locations": [
             {
@@ -521,7 +553,7 @@
           "ruleId": "SHORLESS-CODE-C-NET",
           "level": "warning",
           "message": {
-            "text": "[ÉLEVÉ] Hachage .NET SHA-1 / MD5 Obsolète — Détecté : using var sha1 = SHA1.Create(); | Remédiation : Remplacer par SHA256.Create() ou SHA3_256.Create()."
+            "text": "[ÉLEVÉ] Hachage .NET SHA-1 / MD5 Obsolète — Détecté : using var sha1 = SHA1.Create(); | Remédiation : Remplacer par SHA384.Create() (CNSA 2.0) ou SHA256.Create()."
           },
           "locations": [
             {
@@ -559,7 +591,7 @@
           "ruleId": "SHORLESS-INFRA-NGINX",
           "level": "note",
           "message": {
-            "text": "[MOYEN] Échange de clés ECDHE classique — Détecté : Absence de courbe hybride PQC | Remédiation : Ajouter 'ssl_ecdh_curve X25519MLKEM768:X25519;' (Supporté dès OpenSSL 3.2+ / Nginx récent)."
+            "text": "[MOYEN] Échange de clés ECDHE classique — Détecté : Absence de courbe hybride PQC | Remédiation : Ajouter 'ssl_ecdh_curve X25519MLKEM768:secp384r1;' (Supporté dès OpenSSL 3.2+ / Nginx récent)."
           },
           "locations": [
             {
@@ -654,7 +686,7 @@
           "ruleId": "SHORLESS-CONTENEUR-DOCKER",
           "level": "error",
           "message": {
-            "text": "[CRITIQUE] Génération de clé RSA/ECC dans l'image — Détecté : RUN openssl genrsa -out server.key 2048 | Remédiation : Ne pas générer de clés asymétriques classiques dans le build Docker ; utiliser des certificats hybrides injectés au runtime."
+            "text": "[CRITIQUE] Génération de clé RSA/ECC dans l'image — Détecté : RUN openssl genrsa -out server.key 2048 | Remédiation : Ne pas générer de clés asymétriques classiques (ni Ed25519/P-256) dans le build Docker ; injecter des certificats P-384 / hybrides (ML-DSA-65) au runtime."
           },
           "locations": [
             {
@@ -673,7 +705,7 @@
           "ruleId": "SHORLESS-CERTIFICAT-X-509-PKI",
           "level": "note",
           "message": {
-            "text": "[MOYEN] Certificat X.509 RSA/ECDSA — Détecté : -----BEGIN CERTIFICATE----- (Certificat X.509 actif) | Remédiation : Inventorié dans le CBOM. Planifier la migration vers des certificats hybrides, ML-DSA (FIPS 204) ou Merkle Tree Certificates (MTC)."
+            "text": "[MOYEN] Certificat X.509 RSA/ECDSA — Détecté : -----BEGIN CERTIFICATE----- (Certificat X.509 actif) | Remédiation : Inventorié dans le CBOM (transition P-384/RSA-3072+ tolérée). Planifier la migration vers ML-DSA-65 (FIPS 204) ou Merkle Tree Certificates (MTC)."
           },
           "locations": [
             {
@@ -749,7 +781,7 @@
           "ruleId": "SHORLESS-INFRA-TRAEFIK",
           "level": "note",
           "message": {
-            "text": "[MOYEN] Traefik ECDHE Classique — Détecté : Absence de courbe post-quantique dans curvePreferences | Remédiation : Configurer 'curvePreferences: [X25519MLKEM768, X25519]' dans tls.options (Traefik v3.1+)."
+            "text": "[MOYEN] Traefik ECDHE Classique — Détecté : Absence de courbe post-quantique X25519MLKEM768 dans curvePreferences | Remédiation : Configurer 'curvePreferences: [X25519MLKEM768, CurveP384]' dans tls.options (Traefik v3.1+)."
           },
           "locations": [
             {
@@ -787,7 +819,7 @@
           "ruleId": "SHORLESS-INFRA-ENVOY-PROXY",
           "level": "note",
           "message": {
-            "text": "[MOYEN] Envoy Proxy mTLS / TLS ECDHE Classique — Détecté : DownstreamTlsContext sans groupe hybride dans ecdh_curves | Remédiation : Ajouter 'ecdh_curves: [X25519MLKEM768, X25519]' dans tls_params d'Envoy Proxy."
+            "text": "[MOYEN] Envoy Proxy mTLS / TLS ECDHE Classique — Détecté : DownstreamTlsContext sans groupe hybride X25519MLKEM768 dans ecdh_curves | Remédiation : Ajouter 'ecdh_curves: [X25519MLKEM768, P-384]' dans tls_params d'Envoy Proxy."
           },
           "locations": [
             {
@@ -825,7 +857,7 @@
           "ruleId": "SHORLESS-INFRA-K8S-INGRESS",
           "level": "note",
           "message": {
-            "text": "[MOYEN] K8s Ingress ECDHE Classique — Détecté : Terminaison TLS Ingress sans courbe hybride PQC | Remédiation : Ajouter l'annotation 'nginx.ingress.kubernetes.io/server-snippet: ssl_ecdh_curve X25519MLKEM768:X25519;'."
+            "text": "[MOYEN] K8s Ingress ECDHE Classique — Détecté : Terminaison TLS Ingress sans courbe hybride X25519MLKEM768 | Remédiation : Ajouter l'annotation 'nginx.ingress.kubernetes.io/server-snippet: ssl_ecdh_curve X25519MLKEM768:secp384r1;'."
           },
           "locations": [
             {
@@ -844,7 +876,7 @@
           "ruleId": "SHORLESS-IAC-TERRAFORM",
           "level": "error",
           "message": {
-            "text": "[CRITIQUE] Génération de clé Terraform RSA / ECDSA (Vulnérable à Shor) — Détecté : algorithm = \"RSA\" | Remédiation : Remplacer les clés statiques RSA/ECDSA par des mécanismes d'encapsulation hybrides (ML-KEM) ou signatures ML-DSA."
+            "text": "[CRITIQUE] Génération de clé Terraform RSA / ECDSA (Vulnérable à Shor) — Détecté : algorithm = \"RSA\" | Remédiation : Écarter ED25519/P-256 (utiliser P-384 / RSA-3072+ en transition) et migrer vers ML-KEM-768 / ML-DSA-65."
           },
           "locations": [
             {

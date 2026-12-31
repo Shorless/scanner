@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "shorless"
-version = "1.0.2"
-description = "Post-Quantum Cryptography (PQC) DevSecOps Scanner, SCA, SARIF & CycloneDX 1.6 CBOM Generator (FR/EN)"
+version = "1.1.0"
+description = "Post-Quantum Cryptography (PQC) DevSecOps Scanner (ANSSI / NIST / NSA CNSA 2.0), SCA, SARIF & CycloneDX 1.6 CBOM Generator (FR/EN)"
 readme = "README.md"
 license = { text = "Apache-2.0" }
 authors = [
@@ -16,7 +16,7 @@ dependencies = [
     "typer>=0.9.0",
     "rich>=13.0.0"
 ]
-keywords = ["post-quantum", "pqc", "cbom", "cyclonedx", "devsecops", "ml-kem", "ml-dsa", "anssi", "nist", "sarif"]
+keywords = ["post-quantum", "pqc", "cbom", "cyclonedx", "devsecops", "ml-kem", "ml-dsa", "anssi", "nist", "nsa", "cnsa-2.0", "ed25519", "sarif"]
 classifiers = [
     "Development Status :: 5 - Production/Stable",
     "Environment :: Console",

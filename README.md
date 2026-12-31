@@ -1,13 +1,14 @@
 # ⚡ Shorless — Post-Quantum (PQC) DevSecOps Scanner, Auto-PR & CycloneDX 1.6 CBOM Generator
 
-[![PyPI version](https://img.shields.io/badge/pypi-v1.0.2-10B981.svg)](https://pypi.org/project/shorless/)
+[![PyPI version](https://img.shields.io/badge/pypi-v1.1.0-10B981.svg)](https://pypi.org/project/shorless/)
 [![GitHub Marketplace](https://img.shields.io/badge/Marketplace-Shorless%20PQC%20Action-2088FF.svg?logo=github-actions&logoColor=white)](https://github.com/marketplace/actions/shorless-pqc-cyclonedx-1-6-cbom-scanner)
-[![GitHub Release](https://img.shields.io/badge/release-v1.0.2-06B6D4.svg)](https://github.com/Shorless/scanner/releases/tag/v1.0.2)
+[![GitHub Release](https://img.shields.io/badge/release-v1.1.0-06B6D4.svg)](https://github.com/Shorless/scanner/releases/tag/v1.1.0)
 [![License](https://img.shields.io/badge/license-Apache%202.0-3B82F6.svg)](https://opensource.org/licenses/Apache-2.0)
 [![CycloneDX 1.6](https://img.shields.io/badge/CBOM-CycloneDX%201.6-A855F7.svg)](https://cyclonedx.org/capabilities/cbom/)
+[![NSA CNSA 2.0](https://img.shields.io/badge/NSA-CNSA%202.0%20Ready-F59E0B.svg)](https://shorless.io/scanner-documentation.html)
 [![PQC Score](https://shorless.io/api_badge.php?project=Shorless/scanner)](https://shorless.io/dashboard.html)
 
-**Shorless** (`shorless`) est un scanner statique multi-langages (**Python AST, Java, Go, Node.js, TypeScript, C# .NET**), d'infrastructure (**Nginx, Dockerfile, Traefik, Kubernetes Ingress, Terraform**), réseau (`--check-tls`) et d'auto-remédiation (`--fix` / `--auto-pr`) conçu pour aider les équipes DevSecOps, RSSI et CTO à cartographier leur dette cryptographique et automatiser leur migration vers la cryptographie post-quantique (**ANSSI** / **NIST FIPS 203 ML-KEM** & **FIPS 204 ML-DSA**).
+**Shorless** (`shorless`) est un scanner statique multi-langages (**Python AST, Java, Go, Node.js, TypeScript, C# .NET**), d'infrastructure (**Nginx, Dockerfile, Traefik, Kubernetes Ingress, Envoy, Istio, OpenSSH, Terraform**), réseau (`--check-tls`) et d'auto-remédiation (`--fix` / `--auto-pr`) conçu pour aider les équipes DevSecOps, RSSI et CTO à cartographier leur dette cryptographique et automatiser leur migration vers la cryptographie post-quantique (**ANSSI**, **NIST FIPS 203 ML-KEM / FIPS 204 ML-DSA** & **NSA CNSA 2.0 / Avis PP-26-4956**).
 
 🔗 **Site officiel & Sandbox interactif :** [https://shorless.io](https://shorless.io)
 ☁️ **Console SaaS CBOM & Télémétrie CI/CD :** [https://shorless.io/dashboard.html](https://shorless.io/dashboard.html)
@@ -15,12 +16,12 @@
 
 ---
 
-## 🆕 Nouveautés de la version v1.0.2 (Formulaire Contact (contact@shorless.io), Tchat Bot IA Gemini Flash 3.8 & Décrochage Conseiller Humain)
+## 🆕 Nouveautés de la version v1.1.0 (Alignement NSA CNSA 2.0 & Avis PP-26-4956 (--profile cnsa2), Détection Complète Ed25519/X25519/P-256 & Durcissement Auto-Fix P-384)
 
-- Ajout du formulaire de contact commercial et support technique (api_contact.php) envoyant directement les demandes à contact@shorless.io avec accusé de réception client et journalisation Zero-PII.
-- Intégration du Tchat Bot IA propulsé par Gemini Flash 3.8 (api_chatbot.php + shorless-assistant-widget.js) entraîné sur l'ensemble des fonctionnalités Shorless.
-- Ajout du mode décrochage en 1 clic vers un conseiller humain dans le tchat avec transfert instantané de l'historique de conversation à contact@shorless.io.
-- Compatibilité Python 3.14 (installation automatique de setuptools/wheel et gestion tolérante de twine upload --skip-existing).
+- Ajout du profil normatif CLI `--profile cnsa2` (`-p cnsa2`, variable `SHORLESS_PROFILE=cnsa2` et input `profile` dans `action.yml`) aligné sur la suite NSA CNSA 2.0 et l'avis PP-26-4956 : cible `SecP384r1MLKEM1024` (ML-KEM-1024), `ML-DSA-87`, `SHA-384` et rejet des courbes 256 bits.
+- Détection complète des courbes 256 bits fragilisées (`P-256`, `Ed25519 / EdDSA`, `X25519`) sur tous les langages Backend (Python AST, Java, Go, Node.js/TS, C# .NET), jetons JWT (`EdDSA`/`ES256`), dépendances SCA (`pynacl`, `tweetnacl`, `@noble/ed25519`, `ed25519-dalek`), Dockerfiles et clés publiques SSH (`ssh-ed25519`, `ecdsa-sha2-nistp256`).
+- Inspection approfondie des certificats X.509 statiques et TLS live (`--check-tls`) : extraction de la courbe elliptique et élévation en risque `CRITIQUE` pour les certificats `P-256` et `Ed25519` (fin de confiance CA P-256 Chrome mars 2027) ainsi qu'alerte sur RSA < 3072 bits.
+- Durcissement du moteur `--fix` : Traefik, Nginx et OpenSSH ne rétrogradent plus `P-384` vers `X25519` / `curve25519-sha256` (fallback classique `secp384r1` / `CurveP384` / `ecdh-sha2-nistp384`) et le simulateur `--simulate-mtu` intègre désormais le scénario 5 NSA CNSA 2.0 (`SecP384r1MLKEM1024` + `ML-DSA-87`).
 
 ---
 
@@ -54,7 +55,10 @@ shorless ./mon_projet --fix
 # 5. Synchronisation Cloud SaaS + Auto-Remédiation + Ouverture automatique d'une Pull Request GitHub (--auto-pr)
 shorless ./mon_projet --api-key VOTRE_CLE_SAAS --fix --auto-pr --pr-base main
 
-# 6. Mode bloqueur CI/CD (renvoie exit code 1 si au moins 1 risque CRITIQUE face à Shor est détecté)
+# 6. Audit strict NSA CNSA 2.0 / Avis PP-26-4956 (SecP384r1MLKEM1024, ML-DSA-87, P-384, SHA-384, zéro courbe 256 bits)
+shorless ./mon_projet --profile cnsa2 --cbom cbom-cnsa2.json --report-html pqc-cnsa2.html --fix --dry-run
+
+# 7. Mode bloqueur CI/CD (renvoie exit code 1 si au moins 1 risque CRITIQUE face à Shor est détecté)
 shorless . --check-tls https://api.entreprise.fr --cbom cbom.json --ci
 ```
 
@@ -72,13 +76,16 @@ shorless . --check-tls https://api.entreprise.fr --cbom cbom.json --ci
 | `--api-key TEXT` | Option | `None` | Clé d'API Shorless SaaS pour synchroniser le Score PQC avec la Console Cloud (`https://shorless.io/dashboard.html`). |
 | `--auto-pr` | Flag | `False` | Crée une branche Git `shorless-pqc-fix-...`, commit les patchs `--fix` et ouvre automatiquement une Pull Request GitHub. |
 | `--pr-base TEXT` | Option | `main` | Branche cible pour la Pull Request automatique ouverte par `--auto-pr`. |
+| `--lang` / `-l TEXT` | Option | `fr` | Langue d'affichage du terminal et des rapports (`fr` ou `en`, env `SHORLESS_LANG`). |
+| `--profile` / `-p TEXT` | Option | `anssi` | Profil normatif PQC : `anssi` (ANSSI / NIST FIPS 203-204, défaut) ou `cnsa2` (NSA CNSA 2.0 / PP-26-4956 : `SecP384r1MLKEM1024`, `ML-DSA-87`, `P-384`, `SHA-384`). |
+| `--simulate-mtu` | Flag | `False` | Simule l'impact MTU (1 500 octets) et la fragmentation TCP/TLS (ANSSI `X25519MLKEM768`, `ML-DSA-65`, MTC et NSA CNSA 2.0 `SecP384r1MLKEM1024` + `ML-DSA-87`). |
 | `--verbose` / `-v` | Flag | `False` | Affiche la liste des fichiers analysés, leur type détecté et la probabilité (%) qu'ils contiennent des références cryptographiques. |
 | `--ci` | Flag | `False` | Interrompt le pipeline CI/CD (`exit code 1`) si au moins une vulnérabilité `CRITIQUE` est détectée. |
 | `--help` | Flag | - | Affiche l'aide interactive et la liste complète des options dans le terminal. |
 
 ---
 
-## 🤖 Intégration GitHub Action Officielle (`Shorless/scanner@v0` / `@v1.0.2`)
+## 🤖 Intégration GitHub Action Officielle (`Shorless/scanner@v0` / `@v1.1.0`)
 
 Disponible sur le **[GitHub Marketplace](https://github.com/marketplace/actions/shorless-pqc-cyclonedx-1-6-cbom-scanner)**. Ajoutez ce workflow dans `.github/workflows/shorless-pqc.yml` :
 
@@ -104,6 +111,7 @@ jobs:
         uses: Shorless/scanner@v0
         with:
           target-dir: "."
+          profile: "anssi" # ou "cnsa2" pour la conformité stricte NSA CNSA 2.0
           output-cbom: "cbom-cyclonedx.json"
           report-html: "pqc-report.html"
           check-tls: "https://shorless.io"
@@ -129,6 +137,9 @@ jobs:
 | `auto-pr` | Non | `"false"` | Pousse une branche dédiée et ouvre automatiquement une Pull Request GitHub (`--auto-pr`). |
 | `pr-base` | Non | `"main"` | Branche de base cible pour la Pull Request automatique (`--pr-base`). |
 | `dry-run` | Non | `"false"` | Prévisualise les patchs dans les logs sans modifier les fichiers (`--dry-run`). |
+| `profile` | Non | `"anssi"` | Profil normatif PQC : `"anssi"` (ANSSI / NIST) ou `"cnsa2"` (NSA CNSA 2.0 / PP-26-4956) (`--profile`). |
+| `lang` | Non | `"fr"` | Langue d'affichage du terminal et des rapports (`"fr"` ou `"en"`) (`--lang`). |
+| `simulate-mtu` | Non | `"false"` | Active le simulateur de fragmentation MTU TCP/TLS (`--simulate-mtu`). |
 | `verbose` | Non | `"false"` | Affiche l'inventaire des fichiers analysés, leur type et leur probabilité crypto (`--verbose`). |
 | `fail-on-critical` | Non | `"true"` | Bloque la Pull Request (`exit code 1`) si un risque critique est trouvé (`--ci`). |
 | `upload-artifact` | Non | `"true"` | Téléverse automatiquement les rapports `cbom.json` et `pqc-report.html` en artefacts GitHub Actions. |
